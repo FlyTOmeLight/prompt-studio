@@ -148,16 +148,12 @@ func expectAuthCode(t *testing.T, rec *httptest.ResponseRecorder, status int, co
 	t.Helper()
 	output := expect[struct {
 		apierr.Error
-		Legacy *apierr.Error `json:"error"`
+		Legacy json.RawMessage `json:"error"`
 	}](t, rec, status)
-	actual := output.Error
-	// The pinned Forge release still wraps errors. The next release writes apierr directly.
-	if actual.Code == "" && output.Legacy != nil {
-		actual = *output.Legacy
-	} else if output.Legacy != nil || actual.RequestID == "" || actual.StatusCode != status {
-		t.Fatalf("invalid flat authorization response: %s", rec.Body)
+	if len(output.Legacy) != 0 || output.RequestID == "" || output.StatusCode != status {
+		t.Fatalf("expected flat apierr authorization response, got: %s", rec.Body)
 	}
-	if actual.Code != code || actual.Message == "" {
+	if output.Code != code || output.Message == "" {
 		t.Fatalf("unexpected authorization error: %s", rec.Body)
 	}
 }

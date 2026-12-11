@@ -6,10 +6,10 @@ github.com/ClickHouse/ch-go v0.74.0 h1:uYs2m4wIt0ZHSM1E72rg0maCfzhR2V3xWb/vZEgpe
 github.com/ClickHouse/ch-go v0.74.0/go.mod h1:sZ/r+8ttZMjyrP9PuFbgoVbth1ywIu2LIQNA2vgko6M=
 github.com/ClickHouse/clickhouse-go/v2 v2.49.0 h1:HgiLTraLGgMe8kYivQ6RzMHDUkU/uFUpsWEAuhVk34Q=
 github.com/ClickHouse/clickhouse-go/v2 v2.49.0/go.mod h1:o8dSgGJGxY7CeWFNiKusF9a5RnLpgzuo7OaNyH0NQPE=
-github.com/FlyTOmeLight/artifact-go v0.5.3-0.20261206161317-c71d99b53ad5 h1:PCoESROvgIsrcRHqeO+moMiZi8NYY4sztKkvH4UEBtg=
-github.com/FlyTOmeLight/artifact-go v0.5.3-0.20261206161317-c71d99b53ad5/go.mod h1:XDjj8VGW3YBpV2d+LG4jo5oHdh4iyBFQSi8osLHd1sM=
-github.com/FlyTOmeLight/forge-tenant-api v0.14.1-0.20261206145325-889e7f3d3853 h1:13ubfaL1Wr29QHmRZEdjyZVHLyHewDvk1BWo1J3Wg48=
-github.com/FlyTOmeLight/forge-tenant-api v0.14.1-0.20261206145325-889e7f3d3853/go.mod h1:c4pHC9Ow4cVpXg7izYG5mMVt0K/6zweb96ifRYy/2R8=
+github.com/FlyTOmeLight/artifact-go v0.6.0 h1:FD802noqGRqGFuSE30/XUUqtsbHI8cWfpJkYApnMYzM=
+github.com/FlyTOmeLight/artifact-go v0.6.0/go.mod h1:XDjj8VGW3YBpV2d+LG4jo5oHdh4iyBFQSi8osLHd1sM=
+github.com/FlyTOmeLight/forge-tenant-api v0.15.0 h1:HJP+6Vf8jHN5ixLW32o0BdCmPSc1SFWFkVN6MBpJilg=
+github.com/FlyTOmeLight/forge-tenant-api v0.15.0/go.mod h1:c4pHC9Ow4cVpXg7izYG5mMVt0K/6zweb96ifRYy/2R8=
 github.com/FlyTOmeLight/server-go v0.19.2 h1:UpcRN6OdYYZlQSikiFM1zb457AACJ/JmojGR/aC2gsk=
 github.com/FlyTOmeLight/server-go v0.19.2/go.mod h1:SmMEOW/S4sfHw5+4f1GG/ldQun/0KhYLgSktAM4K96w=
 github.com/HuaweiCloudDeveloper/gaussdb-go v1.0.0-rc1 h1:OIZ83SgbK0ImF/vKFSfNoCAQWQySx5sYhj0RgsWbMbA=
