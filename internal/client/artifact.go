@@ -16,13 +16,22 @@ import (
 // ReleaseLeaseDuration is the M1 lease window for a release audit's pending state.
 const ReleaseLeaseDuration = 30 * time.Second
 
+// ArtifactConfig configures the upstream connection and release-write deadline.
 type ArtifactConfig struct {
-	Endpoint        string
-	ServiceAPIKey   string
-	Timeout         time.Duration `default:"30s"`
+	// Endpoint is the absolute HTTP or HTTPS Artifact Store URL.
+	Endpoint string
+
+	// ServiceAPIKey is the service credential used for requests to Artifact Store.
+	ServiceAPIKey string
+
+	// Timeout bounds requests to Artifact Store.
+	Timeout time.Duration `default:"30s"`
+
+	// PutAliasTimeout bounds alias writes and must be shorter than the release lease.
 	PutAliasTimeout time.Duration `default:"15s"`
 }
 
+// Validate checks the Artifact Store endpoint, credential and timeout settings.
 func (cfg ArtifactConfig) Validate() error {
 	endpoint, err := url.Parse(cfg.Endpoint)
 	if err != nil || endpoint.Hostname() == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") ||
@@ -51,9 +60,16 @@ func (cfg ArtifactConfig) Validate() error {
 
 // ArtifactIdentity carries verified caller and scope IDs. An empty project ID selects tenant-shared storage.
 type ArtifactIdentity struct {
-	TenantID  string
+	// TenantID is the Forge tenant ID.
+	TenantID string
+
+	// ProjectID is the project ID; an empty value selects tenant-shared resources.
 	ProjectID string
-	ActorID   string
+
+	// ActorID identifies the verified actor represented on upstream requests.
+	ActorID string
+
+	// RequestID correlates the operation with the incoming HTTP request.
 	RequestID string
 }
 
@@ -64,6 +80,7 @@ type Artifact struct {
 	putAliasTimeout time.Duration
 }
 
+// NewArtifact constructs an Artifact Store client with the supplied peer settings.
 func NewArtifact(cfg ArtifactConfig) (*Artifact, error) {
 	if err := defaults.Set(&cfg); err != nil {
 		return nil, fmt.Errorf("default artifact configuration: %w", err)
@@ -81,6 +98,7 @@ func NewArtifact(cfg ArtifactConfig) (*Artifact, error) {
 	return &Artifact{sdk: sdk, serviceAPIKey: cfg.ServiceAPIKey, putAliasTimeout: cfg.PutAliasTimeout}, nil
 }
 
+// Close releases the owned Artifact Store SDK client.
 func (c *Artifact) Close() error { return c.sdk.Close() }
 
 func (c *Artifact) context(ctx context.Context, identity ArtifactIdentity) context.Context {
@@ -96,6 +114,7 @@ func (c *Artifact) context(ctx context.Context, identity ArtifactIdentity) conte
 	return artifactv1.WithRequestIdentity(ctx, requestIdentity)
 }
 
+// CreateArtifact creates an upstream artifact collection with the verified identity.
 func (c *Artifact) CreateArtifact(
 	ctx context.Context,
 	id ArtifactIdentity,
@@ -104,6 +123,7 @@ func (c *Artifact) CreateArtifact(
 	return c.sdk.CreateArtifact(c.context(ctx, id), req)
 }
 
+// GetArtifact reads upstream artifact metadata with the verified identity.
 func (c *Artifact) GetArtifact(
 	ctx context.Context,
 	id ArtifactIdentity,
@@ -112,6 +132,7 @@ func (c *Artifact) GetArtifact(
 	return c.sdk.GetArtifact(c.context(ctx, id), req)
 }
 
+// ArchiveArtifact archives an upstream artifact collection.
 func (c *Artifact) ArchiveArtifact(
 	ctx context.Context,
 	id ArtifactIdentity,
@@ -120,6 +141,7 @@ func (c *Artifact) ArchiveArtifact(
 	return c.sdk.ArchiveArtifact(c.context(ctx, id), req)
 }
 
+// CreateDraft creates a draft in the upstream artifact collection.
 func (c *Artifact) CreateDraft(
 	ctx context.Context,
 	id ArtifactIdentity,
@@ -128,6 +150,7 @@ func (c *Artifact) CreateDraft(
 	return c.sdk.CreateDraft(c.context(ctx, id), req)
 }
 
+// ListDrafts pages the drafts visible to the verified identity.
 func (c *Artifact) ListDrafts(
 	ctx context.Context,
 	id ArtifactIdentity,
@@ -136,6 +159,7 @@ func (c *Artifact) ListDrafts(
 	return c.sdk.ListDrafts(c.context(ctx, id), req)
 }
 
+// GetDraft reads one draft and its revision.
 func (c *Artifact) GetDraft(
 	ctx context.Context,
 	id ArtifactIdentity,
@@ -144,6 +168,7 @@ func (c *Artifact) GetDraft(
 	return c.sdk.GetDraft(c.context(ctx, id), req)
 }
 
+// UpdateDraft replaces a draft when its expected revision matches.
 func (c *Artifact) UpdateDraft(
 	ctx context.Context,
 	id ArtifactIdentity,
@@ -152,10 +177,12 @@ func (c *Artifact) UpdateDraft(
 	return c.sdk.UpdateDraft(c.context(ctx, id), req)
 }
 
+// DeleteDraft deletes the exact draft revision selected by the caller.
 func (c *Artifact) DeleteDraft(ctx context.Context, id ArtifactIdentity, req *artifactv1.DeleteDraftRequest) error {
 	return c.sdk.DeleteDraft(c.context(ctx, id), req)
 }
 
+// CreateVersion publishes an immutable artifact version.
 func (c *Artifact) CreateVersion(
 	ctx context.Context,
 	id ArtifactIdentity,
@@ -164,6 +191,7 @@ func (c *Artifact) CreateVersion(
 	return c.sdk.CreateVersion(c.context(ctx, id), req)
 }
 
+// ListVersions pages immutable versions of an upstream artifact.
 func (c *Artifact) ListVersions(
 	ctx context.Context,
 	id ArtifactIdentity,
@@ -172,6 +200,7 @@ func (c *Artifact) ListVersions(
 	return c.sdk.ListVersions(c.context(ctx, id), req)
 }
 
+// GetVersion reads the selected immutable artifact version.
 func (c *Artifact) GetVersion(
 	ctx context.Context,
 	id ArtifactIdentity,
@@ -180,6 +209,7 @@ func (c *Artifact) GetVersion(
 	return c.sdk.GetVersion(c.context(ctx, id), req)
 }
 
+// PutAlias updates an alias using the requested revision and short write deadline.
 func (c *Artifact) PutAlias(
 	ctx context.Context,
 	id ArtifactIdentity,
@@ -193,13 +223,17 @@ func (c *Artifact) PutAlias(
 // ErrAliasNotFound preserves the upstream details while exposing a distinct type
 // for release reconciliation to interpret as revision zero.
 type ErrAliasNotFound struct {
+	// Detail preserves the Artifact Store error describing the missing alias.
 	Detail *artifactv1.ErrorResponse
 }
 
+// Error returns the upstream alias-not-found message.
 func (e *ErrAliasNotFound) Error() string { return e.Detail.Error() }
 
+// Unwrap returns the original response for error inspection.
 func (e *ErrAliasNotFound) Unwrap() error { return e.Detail }
 
+// GetAlias reads an alias and identifies the upstream alias-not-found response.
 func (c *Artifact) GetAlias(
 	ctx context.Context,
 	id ArtifactIdentity,
@@ -213,11 +247,13 @@ func (c *Artifact) GetAlias(
 	return alias, err
 }
 
+// IsOperationOutcomeUnknown reports whether Artifact Store could not confirm a write outcome.
 func IsOperationOutcomeUnknown(err error) bool {
 	var detail *artifactv1.ErrorResponse
 	return errors.As(err, &detail) && detail.Code == artifactv1.CodeOperationOutcomeUnknown
 }
 
+// Resolve resolves an upstream artifact URI for the verified identity.
 func (c *Artifact) Resolve(
 	ctx context.Context,
 	id ArtifactIdentity,

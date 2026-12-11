@@ -13,12 +13,22 @@ import (
 // resolves the snippet references and checks the remote version's ready status
 // and the artifact's archive status before compiling.
 type CompileOptions struct {
-	TenantID          string
-	ProjectID         string
+	// TenantID is the tenant that owns the prompt and its referenced snippets.
+	TenantID string
+
+	// ProjectID is the prompt's project and the allowed project for scoped snippets.
+	ProjectID string
+
+	// AllowTenantShared permits tenant-scoped snippets in the same tenant.
 	AllowTenantShared bool
-	CommitMessage     string
+
+	// CommitMessage is stored in the compiled prompt version.
+	CommitMessage string
 }
 
+// CompileSnippet validates a snippet and creates its publishable payload with a
+// content digest. Failures return InvalidParameter, InvalidPromptSyntax,
+// PayloadTooLarge, or SecretDetected.
 func CompileSnippet(source SnippetSourcePayload, commitMessage string) (SnippetVersionPayload, error) {
 	if source.SchemaVersion != SnippetSchemaVersion {
 		return SnippetVersionPayload{}, specError(
@@ -57,7 +67,10 @@ func CompileSnippet(source SnippetSourcePayload, commitMessage string) (SnippetV
 }
 
 // CompilePrompt expands resolved immutable snippet versions keyed by the local
-// aliases in source.Snippets and creates the publishable payload.
+// aliases in source.Snippets and creates the publishable payload. Invalid input
+// returns InvalidParameter, InvalidVariablesSchema, InvalidPromptSyntax, or
+// SnippetReferenceInvalid. Size and credential checks return PayloadTooLarge
+// or SecretDetected.
 func CompilePrompt(
 	source PromptSourcePayload,
 	snippets map[string]SnippetVersionPayload,
@@ -292,6 +305,9 @@ func validatePublication(payload any) error {
 	return scanSecrets(string(canonical), "")
 }
 
+// RenderText renders a compiled text prompt with values merged by MergeVariables.
+// It returns a render manifest, or InvalidParameter, InvalidVariablesSchema,
+// InvalidPromptVariables, or InvalidPromptSyntax on failure.
 func RenderText(payload PromptVersionPayload, defaults, variables map[string]any) (string, RenderManifest, error) {
 	if payload.PromptType != TypeText {
 		return "", RenderManifest{}, specError(
@@ -315,6 +331,10 @@ func RenderText(payload PromptVersionPayload, defaults, variables map[string]any
 	return text, manifest, nil
 }
 
+// RenderChat renders a compiled chat prompt and inserts messages keyed by
+// placeholder name. Required placeholders need a non-nil message slice.
+// It returns a render manifest, or InvalidParameter, InvalidVariablesSchema,
+// InvalidPromptVariables, or InvalidPromptSyntax on failure.
 func RenderChat(
 	payload PromptVersionPayload,
 	defaults, variables map[string]any,

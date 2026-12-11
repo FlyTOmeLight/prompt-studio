@@ -36,6 +36,7 @@ func (p *ResolveResponse) RenderChat(
 	return messages, manifest, err
 }
 
+// RenderText resolves a prompt and renders its text template.
 func (c *Client) RenderText(
 	ctx context.Context,
 	req ResolveRequest,
@@ -49,6 +50,7 @@ func (c *Client) RenderText(
 	return p.RenderText(ctx, defaults, variables)
 }
 
+// RenderChat resolves a prompt and renders its chat messages.
 func (c *Client) RenderChat(
 	ctx context.Context,
 	req ResolveRequest,

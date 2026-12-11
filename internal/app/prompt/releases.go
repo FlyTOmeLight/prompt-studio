@@ -10,12 +10,14 @@ import (
 
 	"github.com/FlyTOmeLight/artifact-go/sdk/go/artifactv1"
 	"github.com/FlyTOmeLight/prompt-studio/pkg/promptspec"
+	"github.com/FlyTOmeLight/server-go/apierr"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"github.com/FlyTOmeLight/prompt-studio/internal/client"
 	"github.com/FlyTOmeLight/prompt-studio/internal/table"
+	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
 var environments = [...]string{"staging", "preview", "production"}
@@ -24,23 +26,10 @@ func validAlias(alias string) bool {
 	return alias == "staging" || alias == "preview" || alias == "production"
 }
 
-type aliasEntry struct {
-	Alias         string     `json:"alias"`
-	Revision      int64      `json:"revision"`
-	VersionNumber *int64     `json:"versionNumber"`
-	VersionID     *string    `json:"versionID"`
-	VersionURI    *string    `json:"versionURI"`
-	UpdatedAt     *time.Time `json:"updatedAt"`
-}
-
-func (s *Controller) readAlias(r *request, name string) (*artifactv1.AliasResponse, error) {
-	return s.artifact.GetAlias(r.ctx, r.identity, &artifactv1.GetAliasRequest{
+func (s *Service) aliasState(r *request, name string) (*artifactv1.AliasResponse, error) {
+	a, err := s.artifact.GetAlias(r.ctx, r.identity, &artifactv1.GetAliasRequest{
 		AliasPath: artifactv1.AliasPath{ArtifactPath: r.path(), Name: name}, IncludeDeleted: true,
 	})
-}
-
-func (s *Controller) aliasState(r *request, name string) (*artifactv1.AliasResponse, error) {
-	a, err := s.readAlias(r, name)
 	var missing *client.ErrAliasNotFound
 	if errors.As(err, &missing) {
 		return &artifactv1.AliasResponse{Name: name, ArtifactID: r.asset.ArtifactID}, nil
@@ -55,14 +44,14 @@ func (s *Controller) aliasState(r *request, name string) (*artifactv1.AliasRespo
 	return a, nil
 }
 
-func (s *Controller) aliasEntries(r *request) ([]aliasEntry, error) {
-	out := make([]aliasEntry, 0, len(environments))
+func (s *Service) aliasEntries(r *request) ([]promptv1.Alias, error) {
+	out := make([]promptv1.Alias, 0, len(environments))
 	for _, name := range environments {
 		state, err := s.aliasState(r, name)
 		if err != nil {
 			return nil, err
 		}
-		entry := aliasEntry{Alias: name, Revision: state.Revision}
+		entry := promptv1.Alias{Alias: name, Revision: state.Revision}
 		if state.Target != nil {
 			entry.VersionNumber, entry.VersionID, entry.VersionURI = &state.Target.Sequence, &state.Target.ID, &state.Target.VersionURI
 		}
@@ -71,7 +60,7 @@ func (s *Controller) aliasEntries(r *request) ([]aliasEntry, error) {
 	return out, nil
 }
 
-func (s *Controller) listAliases(r *request) (any, error) {
+func (s *Service) listAliases(r *request) (*promptv1.ListAliasesResponse, error) {
 	if r.asset.Kind != kindPrompt {
 		return nil, invalid("Only prompt assets have aliases")
 	}
@@ -86,7 +75,7 @@ func (s *Controller) listAliases(r *request) (any, error) {
 	for i := range items {
 		items[i].UpdatedAt = audits[r.asset.ID][items[i].Alias].ResolvedAt
 	}
-	return listResponse[aliasEntry]{Items: items}, nil
+	return &promptv1.ListAliasesResponse{Items: items}, nil
 }
 
 type successfulRelease struct {
@@ -96,7 +85,7 @@ type successfulRelease struct {
 	ResolvedAt *time.Time
 }
 
-func (s *Controller) latestSuccessfulReleases(
+func (s *Service) latestSuccessfulReleases(
 	r *request,
 	ids []uuid.UUID,
 ) (map[uuid.UUID]map[string]successfulRelease, error) {
@@ -121,38 +110,27 @@ func (s *Controller) latestSuccessfulReleases(
 	return out, nil
 }
 
-type compatibilityIssue struct {
-	Code    string `json:"code"`
-	Field   string `json:"field"`
-	Message string `json:"message"`
-}
-
-type compatibility struct {
-	CurrentVersion  *int64               `json:"currentVersion"`
-	TargetVersion   int64                `json:"targetVersion"`
-	Compatible      bool                 `json:"compatible"`
-	BreakingChanges []compatibilityIssue `json:"breakingChanges"`
-	Warnings        []compatibilityIssue `json:"warnings"`
-}
-
-func compatibilityIssues(in []promptspec.CompatibilityIssue) []compatibilityIssue {
-	out := make([]compatibilityIssue, 0, len(in))
+func compatibilityIssues(in []promptspec.CompatibilityIssue) []promptv1.CompatibilityIssue {
+	out := make([]promptv1.CompatibilityIssue, 0, len(in))
 	for _, issue := range in {
-		out = append(out, compatibilityIssue{Code: issue.Code, Field: issue.Path, Message: issue.Message})
+		out = append(
+			out,
+			promptv1.CompatibilityIssue{Code: issue.Code, Field: issue.Path, Message: issue.Message},
+		)
 	}
 	return out
 }
 
-func (s *Controller) compatibility(
+func (s *Service) compatibility(
 	r *request,
 	alias *artifactv1.AliasResponse,
 	target *artifactv1.VersionResponse,
-) (compatibility, error) {
-	out := compatibility{
+) (*promptv1.CompatibilityResponse, error) {
+	out := &promptv1.CompatibilityResponse{
 		Compatible:      true,
 		TargetVersion:   target.Sequence,
-		BreakingChanges: []compatibilityIssue{},
-		Warnings:        []compatibilityIssue{},
+		BreakingChanges: []promptv1.CompatibilityIssue{},
+		Warnings:        []promptv1.CompatibilityIssue{},
 	}
 	to, err := r.versionView(target)
 	if err != nil {
@@ -180,16 +158,13 @@ func (s *Controller) compatibility(
 	return out, nil
 }
 
-func (s *Controller) previewCompatibility(r *request) (any, error) {
-	name := r.http.Param("alias")
+func (s *Service) previewCompatibility(
+	r *request,
+	name string,
+	input promptv1.CompatibilityRequest,
+) (*promptv1.CompatibilityResponse, error) {
 	if r.asset.Kind != kindPrompt || !validAlias(name) {
 		return nil, invalid("Use a release alias on a prompt asset")
-	}
-	var input struct {
-		TargetVersion int64 `json:"targetVersion"`
-	}
-	if err := readJSON(r, &input); err != nil {
-		return nil, err
 	}
 	target, err := s.versionByNumber(r, input.TargetVersion)
 	if err != nil {
@@ -200,34 +175,6 @@ func (s *Controller) previewCompatibility(r *request) (any, error) {
 		return nil, err
 	}
 	return s.compatibility(r, alias, target)
-}
-
-type releaseInput struct {
-	TargetVersion int64  `json:"targetVersion"`
-	Force         bool   `json:"force"`
-	Reason        string `json:"reason"`
-}
-
-type auditResponse struct {
-	ID                uuid.UUID  `json:"id"`
-	TenantID          string     `json:"tenantID"`
-	ProjectID         string     `json:"projectID"`
-	AssetID           uuid.UUID  `json:"assetID"`
-	Alias             string     `json:"alias"`
-	Action            string     `json:"action"`
-	Status            string     `json:"status"`
-	LeaseUntil        *time.Time `json:"leaseUntil"`
-	FromVersion       *int64     `json:"fromVersion"`
-	FromAliasRevision int64      `json:"fromAliasRevision"`
-	ToVersion         int64      `json:"toVersion"`
-	ToAliasRevision   *int64     `json:"toAliasRevision"`
-	Force             bool       `json:"force"`
-	Reason            string     `json:"reason"`
-	ResolutionReason  string     `json:"resolutionReason,omitempty"`
-	ActorID           string     `json:"actorID"`
-	RequestKey        string     `json:"requestKey"`
-	CreatedAt         time.Time  `json:"createdAt"`
-	ResolvedAt        *time.Time `json:"resolvedAt"`
 }
 
 // The M1 audit schema has no dedicated columns for replay metadata. Keep the
@@ -246,6 +193,19 @@ type auditReplay struct {
 type auditFailure struct {
 	Status        int
 	Code, Message string
+	Normalized    bool `json:",omitempty"`
+}
+
+func newAuditFailure(api *apierr.Error) *auditFailure {
+	return &auditFailure{Status: api.Status, Code: api.Code, Message: api.Message, Normalized: true}
+}
+
+func (f *auditFailure) apiError() *apierr.Error {
+	if f.Normalized {
+		return failure(f.Status, f.Code, f.Message)
+	}
+	// Preserve replay behavior for rows written before failures were marked normalized.
+	return artifactFailure(f.Status, f.Code, f.Message)
 }
 
 func (m auditReplay) encode() string {
@@ -262,8 +222,8 @@ func replayMeta(row *table.PromptReleaseAudit) auditReplay {
 	return m
 }
 
-func auditView(a *table.PromptReleaseAudit) auditResponse {
-	return auditResponse{
+func auditView(a *table.PromptReleaseAudit) *promptv1.ReleaseAudit {
+	return &promptv1.ReleaseAudit{
 		ID:                a.ID,
 		TenantID:          a.TenantID,
 		ProjectID:         a.ProjectID,
@@ -286,13 +246,13 @@ func auditView(a *table.PromptReleaseAudit) auditResponse {
 	}
 }
 
-func auditStatus(a *table.PromptReleaseAudit) (any, error) {
+func auditStatus(a *table.PromptReleaseAudit) (*promptv1.ReleaseAudit, error) {
 	switch a.Status {
 	case "succeeded":
 		return auditView(a), nil
 	case "failed":
 		if failed := replayMeta(a).Failure; failed != nil {
-			return nil, artifactFailure(failed.Status, failed.Code, failed.Message)
+			return nil, failed.apiError()
 		}
 		return nil, failure(409, "RevisionConflict", "Release was closed as failed")
 	case "pending":
@@ -304,7 +264,7 @@ func auditStatus(a *table.PromptReleaseAudit) (any, error) {
 	}
 }
 
-func replayAudit(row *table.PromptReleaseAudit, fingerprint string) (any, error) {
+func replayAudit(row *table.PromptReleaseAudit, fingerprint string) (*promptv1.ReleaseAudit, error) {
 	if replayMeta(row).Fingerprint != fingerprint {
 		return nil, failure(
 			409,
@@ -315,39 +275,180 @@ func replayAudit(row *table.PromptReleaseAudit, fingerprint string) (any, error)
 	return auditStatus(row)
 }
 
-func (s *Controller) auditScope(r *request) *gorm.DB {
+func (s *Service) auditScope(r *request) *gorm.DB {
 	return s.db.WithContext(r.ctx).Model(&table.PromptReleaseAudit{}).
 		Where("tenant_id = ? AND project_id = ? AND asset_id = ?", r.identity.TenantID, r.identity.ProjectID, r.asset.ID)
 }
 
-func (s *Controller) release(action string) operation {
-	return func(r *request) (any, error) {
-		name := r.http.Param("alias")
-		if r.asset.Kind != kindPrompt || !validAlias(name) {
-			return nil, invalid("Use a release alias on a prompt asset")
-		}
-		var input releaseInput
-		if err := readJSON(r, &input); err != nil {
+func (s *Service) release(
+	r *request,
+	name, action string,
+	input promptv1.ReleaseRequest,
+) (*promptv1.ReleaseAudit, error) {
+	if r.asset.Kind != kindPrompt || !validAlias(name) {
+		return nil, invalid("Use a release alias on a prompt asset")
+	}
+	if input.TargetVersion < 1 || utf8.RuneCountInString(input.Reason) > 512 ||
+		((action == "rollback" || input.Force) && strings.TrimSpace(input.Reason) == "") {
+		return nil, invalid(
+			"targetVersion must be positive and rollback or force requires a nonempty reason",
+		)
+	}
+	manageChecked := input.Force || (name == "production" && r.asset.ProdRequireAdmin)
+	if manageChecked {
+		if err := s.requireManage(r); err != nil {
 			return nil, err
 		}
-		if input.TargetVersion < 1 || utf8.RuneCountInString(input.Reason) > 512 ||
-			((action == "rollback" || input.Force) && strings.TrimSpace(input.Reason) == "") {
-			return nil, invalid(
-				"targetVersion must be positive and rollback or force requires a nonempty reason",
-			)
+	}
+	key := r.key()
+	fingerprint, err := digest(input)
+	if err != nil {
+		return nil, err
+	}
+	previous, err := table.GetPromptReleaseAuditByRequestKey(
+		r.ctx,
+		s.db,
+		r.identity.TenantID,
+		r.identity.ProjectID,
+		key,
+	)
+	if err == nil {
+		return replayAudit(previous, fingerprint)
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	if err := r.writable(); err != nil {
+		return nil, err
+	}
+
+	var inflight table.PromptReleaseAudit
+	err = s.auditScope(r).Where("alias = ? AND status IN ('pending','unknown')", name).Take(&inflight).Error
+	if err == nil {
+		if inflight.RequestKey == key {
+			return replayAudit(&inflight, fingerprint)
 		}
-		manageChecked := input.Force || (name == "production" && r.asset.ProdRequireAdmin)
-		if manageChecked {
-			if err := s.requireManage(r); err != nil {
-				return nil, err
-			}
-		}
-		key := r.key()
-		fingerprint, err := digest(input)
+		return auditStatus(&inflight)
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	target, err := s.versionByNumber(r, input.TargetVersion)
+	if err != nil {
+		return nil, err
+	}
+	current, err := s.aliasState(r, name)
+	if err != nil {
+		return nil, err
+	}
+	if name == "production" && current.Target != nil {
+		result, err := s.compatibility(r, current, target)
 		if err != nil {
 			return nil, err
 		}
-		previous, err := table.GetPromptReleaseAuditByRequestKey(
+		if !result.Compatible && !input.Force {
+			api := failure(
+				409,
+				"SchemaIncompatible",
+				"Target version is incompatible with the live version",
+			)
+			return nil, &detailedError{cause: api, details: promptv1.CompatibilityDetails{
+				BreakingChanges: result.BreakingChanges,
+				Warnings:        result.Warnings,
+			}}
+		}
+	} else if _, err := r.versionView(target); err != nil {
+		return nil, err
+	}
+
+	// An archive may have committed remotely before its local write failed.
+	remote, err := s.artifact.GetArtifact(
+		r.ctx,
+		r.identity,
+		&artifactv1.GetArtifactRequest{ArtifactPath: r.path()},
+	)
+	if err != nil {
+		return nil, artifactError(err)
+	}
+	if remote.ID != r.asset.ArtifactID {
+		return nil, failure(503, "ArtifactStoreUnavailable", "Artifact Store returned an invalid asset")
+	}
+	if remote.State == artifactv1.ArtifactArchived {
+		s.backfillArchivedAt(r.ctx, r.asset.ID, remote.UpdatedAt)
+		return nil, failure(409, "ArtifactArchived", "Asset is archived")
+	}
+	if remote.State != artifactv1.ArtifactActive {
+		return nil, failure(503, "ArtifactStoreUnavailable", "Artifact Store returned an invalid asset")
+	}
+	row := table.PromptReleaseAudit{
+		ID:                uuid.New(),
+		TenantID:          r.identity.TenantID,
+		ProjectID:         r.identity.ProjectID,
+		AssetID:           r.asset.ID,
+		Alias:             name,
+		Action:            action,
+		Status:            "pending",
+		FromAliasRevision: current.Revision,
+		ToVersion:         target.Sequence,
+		Force:             input.Force,
+		Reason:            input.Reason,
+		ActorID:           r.identity.ActorID,
+		RequestKey:        key,
+	}
+	if current.Target != nil {
+		row.FromVersion = &current.Target.Sequence
+	}
+	meta := auditReplay{Fingerprint: fingerprint, TargetID: target.ID}
+	row.RequestFingerprint = meta.encode()
+	var inserted bool
+	permissionChanged := errors.New("production manage requirement changed")
+	insert := func(tx *gorm.DB) error {
+		first, second := archiveLockKeys(r.asset.ID)
+		var available bool
+		if err := tx.Raw("SELECT pg_try_advisory_xact_lock_shared(?, ?)", first, second).
+			Scan(&available).
+			Error; err != nil {
+			return err
+		}
+		if !available {
+			return failure(409, "ReleaseOperationPending", "Asset archival is in progress")
+		}
+		var asset table.PromptAsset
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Take(&asset, "id = ?", r.asset.ID).
+			Error; err != nil {
+			return err
+		}
+		if asset.ArchivedAt != nil {
+			return failure(409, "ArtifactArchived", "Asset is archived")
+		}
+		if !manageChecked && name == "production" && asset.ProdRequireAdmin {
+			return permissionChanged
+		}
+		var now time.Time
+		if err := tx.Raw("SELECT clock_timestamp()").Scan(&now).Error; err != nil {
+			return err
+		}
+		until := now.Add(client.ReleaseLeaseDuration)
+		row.CreatedAt, row.LeaseUntil = now, &until
+		create := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+		inserted = create.RowsAffected == 1
+		return create.Error
+	}
+	db := s.db.WithContext(r.ctx)
+	err = db.Transaction(insert)
+	if errors.Is(err, permissionChanged) {
+		if err := s.requireManage(r); err != nil {
+			return nil, err
+		}
+		manageChecked = true
+		err = db.Transaction(insert)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !inserted {
+		previous, err = table.GetPromptReleaseAuditByRequestKey(
 			r.ctx,
 			s.db,
 			r.identity.TenantID,
@@ -360,168 +461,23 @@ func (s *Controller) release(action string) operation {
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
 		}
-		if err := r.writable(); err != nil {
-			return nil, err
-		}
-
-		var inflight table.PromptReleaseAudit
-		err = s.auditScope(r).Where("alias = ? AND status IN ('pending','unknown')", name).Take(&inflight).Error
+		err = s.auditScope(r).
+			Where("alias = ? AND status IN ('pending','unknown')", name).
+			Take(&inflight).
+			Error
 		if err == nil {
-			if inflight.RequestKey == key {
-				return replayAudit(&inflight, fingerprint)
-			}
 			return auditStatus(&inflight)
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
 		}
-		target, err := s.versionByNumber(r, input.TargetVersion)
-		if err != nil {
-			return nil, err
-		}
-		current, err := s.aliasState(r, name)
-		if err != nil {
-			return nil, err
-		}
-		if name == "production" && current.Target != nil {
-			result, err := s.compatibility(r, current, target)
-			if err != nil {
-				return nil, err
-			}
-			if !result.Compatible && !input.Force {
-				api := failure(
-					409,
-					"SchemaIncompatible",
-					"Target version is incompatible with the live version",
-				)
-				api.details = map[string]any{
-					"breakingChanges": result.BreakingChanges,
-					"warnings":        result.Warnings,
-				}
-				return nil, api
-			}
-		} else if _, err := r.versionView(target); err != nil {
-			return nil, err
-		}
-
-		// An archive may have committed remotely before its local write failed.
-		remote, err := s.artifact.GetArtifact(
-			r.ctx,
-			r.identity,
-			&artifactv1.GetArtifactRequest{ArtifactPath: r.path()},
+		return nil, failure(
+			409,
+			"ReleaseOperationPending",
+			"Another release acquired the alias; retry with the same key",
 		)
-		if err != nil {
-			return nil, artifactError(err)
-		}
-		if remote.ID != r.asset.ArtifactID {
-			return nil, failure(503, "ArtifactStoreUnavailable", "Artifact Store returned an invalid asset")
-		}
-		if remote.State == artifactv1.ArtifactArchived {
-			s.backfillArchivedAt(r.ctx, r.asset.ID, remote.UpdatedAt)
-			return nil, failure(409, "ArtifactArchived", "Asset is archived")
-		}
-		if remote.State != artifactv1.ArtifactActive {
-			return nil, failure(503, "ArtifactStoreUnavailable", "Artifact Store returned an invalid asset")
-		}
-		row := table.PromptReleaseAudit{
-			ID:                uuid.New(),
-			TenantID:          r.identity.TenantID,
-			ProjectID:         r.identity.ProjectID,
-			AssetID:           r.asset.ID,
-			Alias:             name,
-			Action:            action,
-			Status:            "pending",
-			FromAliasRevision: current.Revision,
-			ToVersion:         target.Sequence,
-			Force:             input.Force,
-			Reason:            input.Reason,
-			ActorID:           r.identity.ActorID,
-			RequestKey:        key,
-		}
-		if current.Target != nil {
-			row.FromVersion = &current.Target.Sequence
-		}
-		meta := auditReplay{Fingerprint: fingerprint, TargetID: target.ID}
-		row.RequestFingerprint = meta.encode()
-		var inserted bool
-		permissionChanged := errors.New("production manage requirement changed")
-		insert := func(tx *gorm.DB) error {
-			first, second := archiveLockKeys(r.asset.ID)
-			var available bool
-			if err := tx.Raw("SELECT pg_try_advisory_xact_lock_shared(?, ?)", first, second).
-				Scan(&available).
-				Error; err != nil {
-				return err
-			}
-			if !available {
-				return failure(409, "ReleaseOperationPending", "Asset archival is in progress")
-			}
-			var asset table.PromptAsset
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Take(&asset, "id = ?", r.asset.ID).
-				Error; err != nil {
-				return err
-			}
-			if asset.ArchivedAt != nil {
-				return failure(409, "ArtifactArchived", "Asset is archived")
-			}
-			if !manageChecked && name == "production" && asset.ProdRequireAdmin {
-				return permissionChanged
-			}
-			var now time.Time
-			if err := tx.Raw("SELECT clock_timestamp()").Scan(&now).Error; err != nil {
-				return err
-			}
-			until := now.Add(client.ReleaseLeaseDuration)
-			row.CreatedAt, row.LeaseUntil = now, &until
-			create := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
-			inserted = create.RowsAffected == 1
-			return create.Error
-		}
-		db := s.db.WithContext(r.ctx)
-		err = db.Transaction(insert)
-		if errors.Is(err, permissionChanged) {
-			if err := s.requireManage(r); err != nil {
-				return nil, err
-			}
-			manageChecked = true
-			err = db.Transaction(insert)
-		}
-		if err != nil {
-			return nil, err
-		}
-		if !inserted {
-			previous, err = table.GetPromptReleaseAuditByRequestKey(
-				r.ctx,
-				s.db,
-				r.identity.TenantID,
-				r.identity.ProjectID,
-				key,
-			)
-			if err == nil {
-				return replayAudit(previous, fingerprint)
-			}
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, err
-			}
-			err = s.auditScope(r).
-				Where("alias = ? AND status IN ('pending','unknown')", name).
-				Take(&inflight).
-				Error
-			if err == nil {
-				return auditStatus(&inflight)
-			}
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, err
-			}
-			return nil, failure(
-				409,
-				"ReleaseOperationPending",
-				"Another release acquired the alias; retry with the same key",
-			)
-		}
-		return s.putRelease(r, &row, meta)
 	}
+	return s.putRelease(r, &row, meta)
 }
 
 type auditCursor struct {
@@ -529,13 +485,11 @@ type auditCursor struct {
 	ID        uuid.UUID
 }
 
-func (s *Controller) listAudits(r *request) (any, error) {
-	p, err := page(r)
-	if err != nil {
-		return nil, err
-	}
+func (s *Service) listAudits(r *request, input promptv1.ListAuditsRequest) (*promptv1.ListAuditsResponse, error) {
+	p := input.PageQuery
 	db := s.auditScope(r)
-	if alias, ok := r.http.GetQuery("alias"); ok {
+	if input.Alias != nil {
+		alias := *input.Alias
 		if !validAlias(alias) {
 			return nil, invalid("Invalid release alias")
 		}
@@ -554,7 +508,7 @@ func (s *Controller) listAudits(r *request) (any, error) {
 	if err := db.Order("created_at DESC, id DESC").Limit(p.Limit + 1).Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := listResponse[auditResponse]{Items: make([]auditResponse, 0, len(rows))}
+	out := promptv1.ListAuditsResponse{Items: make([]promptv1.ReleaseAudit, 0, len(rows))}
 	if len(rows) > p.Limit {
 		rows = rows[:p.Limit]
 		last := rows[len(rows)-1]
@@ -565,23 +519,19 @@ func (s *Controller) listAudits(r *request) (any, error) {
 		out.NextCursor = base64.RawURLEncoding.EncodeToString(raw)
 	}
 	for i := range rows {
-		out.Items = append(out.Items, auditView(&rows[i]))
+		out.Items = append(out.Items, *auditView(&rows[i]))
 	}
-	return out, nil
+	return &out, nil
 }
 
-func (s *Controller) resolveAudit(r *request) (any, error) {
-	id, err := uuid.Parse(r.http.Param("auditID"))
+func (s *Service) resolveAudit(
+	r *request,
+	auditID string,
+	input promptv1.ResolveAuditRequest,
+) (*promptv1.ReleaseAudit, error) {
+	id, err := uuid.Parse(auditID)
 	if err != nil {
 		return nil, notFound("Audit")
-	}
-	var input struct {
-		Status          string `json:"resolvedStatus"`
-		ToAliasRevision *int64 `json:"toAliasRevision"`
-		Reason          string `json:"reason"`
-	}
-	if err := readJSON(r, &input); err != nil {
-		return nil, err
 	}
 	if (input.Status != "succeeded" && input.Status != "failed") ||
 		(input.ToAliasRevision != nil && *input.ToAliasRevision < 0) ||

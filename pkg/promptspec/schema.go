@@ -10,30 +10,35 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
 type variableSchema struct {
+	compiled   *jsonschema.Schema
 	properties map[string]*variableRule
 	required   map[string]bool
 	additional bool
 }
 
 type variableRule struct {
-	kind                 string
-	items                *variableRule
-	defaultValue         any
-	hasDefault           bool
-	enum                 map[string]any
-	constant             any
-	hasConst             bool
-	minLength, maxLength *float64
-	minimum, maximum     *float64
-	minItems, maxItems   *float64
+	compiled     *jsonschema.Schema
+	kind         string
+	items        *variableRule
+	defaultValue any
+	hasDefault   bool
+	enum         []any
+	constant     any
+	hasConst     bool
+	bounds       map[string]*float64
 }
 
 var jsonNumberPattern = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 
-// ValidateVariablesSchema checks the supported object schema and its defaults.
+// ValidateVariablesSchema checks the supported JSON Schema subset for prompt
+// variables, including defaults on array items. Invalid schemas return
+// InvalidVariablesSchema with the path to the offending keyword or rule.
 func ValidateVariablesSchema(raw map[string]any) error {
 	_, err := parseVariablesSchema(raw)
 	return err
@@ -41,13 +46,21 @@ func ValidateVariablesSchema(raw map[string]any) error {
 
 func parseVariablesSchema(raw map[string]any) (*variableSchema, error) {
 	const path = "variablesSchema"
-	if raw["type"] != "object" {
+	if objectType, _ := raw["type"].(string); objectType != "object" {
 		return nil, specError(InvalidVariablesSchema, path+".type", "expected object")
 	}
 	schema := &variableSchema{
 		properties: make(map[string]*variableRule),
 		required:   make(map[string]bool),
 		additional: true,
+	}
+	compiler := jsonschema.NewCompiler()
+	compiler.DefaultDraft(jsonschema.Draft2020)
+	properties := make(map[string]any)
+	document := map[string]any{
+		"type":                 "object",
+		"properties":           properties,
+		"additionalProperties": variableValueSchema,
 	}
 	for _, key := range slices.Sorted(maps.Keys(raw)) {
 		switch key {
@@ -66,11 +79,12 @@ func parseVariablesSchema(raw map[string]any) (*variableSchema, error) {
 						"invalid variable name",
 					)
 				}
-				rule, err := parseVariableRule(fields[name], fieldPath, false)
+				rule, err := parseVariableRule(compiler, fields[name], fieldPath, false)
 				if err != nil {
 					return nil, err
 				}
 				schema.properties[name] = rule
+				properties[name] = rule.reference()
 			}
 		case "required":
 			names, ok := stringArray(raw[key])
@@ -91,6 +105,7 @@ func parseVariablesSchema(raw map[string]any) (*variableSchema, error) {
 				}
 				schema.required[name] = true
 			}
+			document["required"] = jsonStrings(names)
 		case "additionalProperties":
 			additional, ok := raw[key].(bool)
 			if !ok {
@@ -101,6 +116,9 @@ func parseVariablesSchema(raw map[string]any) (*variableSchema, error) {
 				)
 			}
 			schema.additional = additional
+			if !additional {
+				document["additionalProperties"] = false
+			}
 		default:
 			return nil, specError(InvalidVariablesSchema, path, "unsupported object schema keyword")
 		}
@@ -114,6 +132,11 @@ func parseVariablesSchema(raw map[string]any) (*variableSchema, error) {
 			)
 		}
 	}
+	compiled, err := compileSchema(compiler, document, path)
+	if err != nil {
+		return nil, err
+	}
+	schema.compiled = compiled
 	return schema, nil
 }
 
@@ -135,21 +158,66 @@ func schemaProperties(raw any) (map[string]any, bool) {
 	}
 }
 
-func parseVariableRule(raw any, path string, item bool) (*variableRule, error) {
+// variableValueSchema constrains additional properties to renderable values.
+var variableValueSchema = map[string]any{
+	"type":  []any{"string", "number", "boolean", "array"},
+	"items": map[string]any{"type": "string"},
+}
+
+// The type-only schemas check enum and const declarations independently of
+// the rule's other restrictions, which may intentionally exclude a candidate.
+var variableTypes = func() map[string]*jsonschema.Schema {
+	const resource = "https://promptspec.invalid/variable-types"
+	defs := map[string]any{
+		"string":  map[string]any{"type": "string"},
+		"integer": map[string]any{"type": "integer"},
+		"number":  map[string]any{"type": "number"},
+		"boolean": map[string]any{"type": "boolean"},
+		"array":   map[string]any{"type": "array", "items": variableValueSchema["items"]},
+	}
+	compiler := jsonschema.NewCompiler()
+	compiler.DefaultDraft(jsonschema.Draft2020)
+	if err := compiler.AddResource(resource, map[string]any{"$defs": defs}); err != nil {
+		panic(err)
+	}
+	types := make(map[string]*jsonschema.Schema, len(defs))
+	for name := range defs {
+		types[name] = compiler.MustCompile(resource + "#/$defs/" + name)
+	}
+	return types
+}()
+
+func compileSchema(compiler *jsonschema.Compiler, document map[string]any, path string) (*jsonschema.Schema, error) {
+	resource := "https://promptspec.invalid/" + path
+	if err := compiler.AddResource(resource, document); err != nil {
+		return nil, specError(InvalidVariablesSchema, path, "cannot load the variable schema")
+	}
+	schema, err := compiler.Compile(resource)
+	if err != nil {
+		return nil, specError(InvalidVariablesSchema, path, "cannot compile the variable schema")
+	}
+	return schema, nil
+}
+
+func (r *variableRule) reference() map[string]any {
+	return map[string]any{"$ref": r.compiled.Location}
+}
+
+func parseVariableRule(compiler *jsonschema.Compiler, raw any, path string, item bool) (*variableRule, error) {
 	fields, ok := raw.(map[string]any)
 	if !ok {
 		return nil, specError(InvalidVariablesSchema, path, "expected an object")
 	}
 	kind, _ := fields["type"].(string)
-	switch kind {
-	case "string", "integer", "number", "boolean", "array":
-	default:
+	valueType := variableTypes[kind]
+	if valueType == nil {
 		return nil, specError(InvalidVariablesSchema, path+".type", "unsupported variable type")
 	}
 	if item && kind != "string" {
 		return nil, specError(InvalidVariablesSchema, path+".type", "array items must be strings")
 	}
-	rule := &variableRule{kind: kind}
+	rule := &variableRule{kind: kind, bounds: make(map[string]*float64)}
+	document := map[string]any{"type": kind}
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		value := fields[key]
 		keywordPath := path + "." + key
@@ -159,43 +227,29 @@ func parseVariableRule(raw any, path string, item bool) (*variableRule, error) {
 			if kind != "array" {
 				return nil, specError(InvalidVariablesSchema, keywordPath, "items requires type array")
 			}
-			var err error
-			rule.items, err = parseVariableRule(value, keywordPath, true)
+			items, err := parseVariableRule(compiler, value, keywordPath, true)
 			if err != nil {
 				return nil, err
 			}
+			rule.items = items
+			document[key] = items.reference()
 		case "default":
 			rule.defaultValue, rule.hasDefault = value, true
 		case "enum":
-			values, ok := schemaArray(value)
-			if !ok || len(values) == 0 {
-				return nil, specError(InvalidVariablesSchema, keywordPath, "expected a nonempty array")
+			values, err := parseVariableEnum(value, kind, keywordPath)
+			if err != nil {
+				return nil, err
 			}
-			rule.enum = make(map[string]any, len(values))
-			for _, candidate := range values {
-				if !rule.matchesType(candidate) {
-					return nil, specError(
-						InvalidVariablesSchema,
-						keywordPath,
-						"expected values of the declared type",
-					)
-				}
-				k := variableKey(candidate)
-				if _, duplicate := rule.enum[k]; duplicate {
-					return nil, specError(
-						InvalidVariablesSchema,
-						keywordPath,
-						"enum values must be unique",
-					)
-				}
-				rule.enum[k] = candidate
-			}
+			rule.enum = values
+			document[key] = values
 		case "const":
 			rule.constant, rule.hasConst = value, true
 		case "minLength", "maxLength", "minimum", "maximum", "minItems", "maxItems":
-			if err := rule.parseBound(key, value, keywordPath); err != nil {
+			bound, err := rule.parseBound(key, value, keywordPath)
+			if err != nil {
 				return nil, err
 			}
+			document[key] = bound
 		default:
 			return nil, specError(InvalidVariablesSchema, path, "unsupported variable schema keyword")
 		}
@@ -207,162 +261,148 @@ func parseVariableRule(raw any, path string, item bool) (*variableRule, error) {
 			"array variables must declare string items",
 		)
 	}
-	for _, pair := range [][2]*float64{
-		{rule.minLength, rule.maxLength}, {rule.minimum, rule.maximum}, {rule.minItems, rule.maxItems},
+	for _, pair := range [][2]string{
+		{"minLength", "maxLength"}, {"minimum", "maximum"}, {"minItems", "maxItems"},
 	} {
-		if pair[0] != nil && pair[1] != nil && *pair[0] > *pair[1] {
+		minBound, maxBound := rule.bounds[pair[0]], rule.bounds[pair[1]]
+		if minBound != nil && maxBound != nil && *minBound > *maxBound {
 			return nil, specError(InvalidVariablesSchema, path, "minimum exceeds maximum")
 		}
 	}
-	if rule.hasConst && !rule.matchesType(rule.constant) {
-		return nil, specError(InvalidVariablesSchema, path+".const", "expected a value of the declared type")
+	if rule.hasConst {
+		constant := schemaValue(rule.constant, kind)
+		if valueType.Validate(constant) != nil {
+			return nil, specError(
+				InvalidVariablesSchema,
+				path+".const",
+				"expected a value of the declared type",
+			)
+		}
+		document["const"] = constant
 	}
+	compiled, err := compileSchema(compiler, document, path)
+	if err != nil {
+		return nil, err
+	}
+	rule.compiled = compiled
 	if rule.hasDefault && !rule.accepts(rule.defaultValue) {
 		return nil, specError(InvalidVariablesSchema, path+".default", "default violates the variable schema")
 	}
 	return rule, nil
 }
 
-func (r *variableRule) parseBound(key string, value any, path string) error {
+func parseVariableEnum(raw any, kind, path string) ([]any, error) {
+	values, ok := schemaArray(raw)
+	if !ok || len(values) == 0 {
+		return nil, specError(InvalidVariablesSchema, path, "expected a nonempty array")
+	}
+	seen := make(map[string]bool, len(values))
+	for i, candidate := range values {
+		normalized := schemaValue(candidate, kind)
+		if variableTypes[kind].Validate(normalized) != nil {
+			return nil, specError(InvalidVariablesSchema, path, "expected values of the declared type")
+		}
+		key, err := CanonicalJSON(normalized)
+		if err != nil {
+			return nil, specError(
+				InvalidVariablesSchema,
+				path,
+				"enum value cannot be encoded as canonical JSON",
+			)
+		}
+		if seen[string(key)] {
+			return nil, specError(InvalidVariablesSchema, path, "enum values must be unique")
+		}
+		seen[string(key)] = true
+		values[i] = normalized
+	}
+	return values, nil
+}
+
+func (r *variableRule) accepts(value any) bool {
+	// Compatibility checks use the same rule as runtime validation.
+	return r.compiled.Validate(schemaValue(value, r.kind)) == nil
+}
+
+func (r *variableRule) parseBound(key string, value any, path string) (any, error) {
 	n, ok := numberOf(value)
 	if !ok {
-		return specError(InvalidVariablesSchema, path, "expected a finite number")
+		return nil, specError(InvalidVariablesSchema, path, "expected a finite number")
+	}
+	if key == "minimum" || key == "maximum" {
+		if r.kind != "number" && r.kind != "integer" {
+			return nil, specError(InvalidVariablesSchema, path, "numeric bound requires number or integer")
+		}
+		r.bounds[key] = &n
+		return n, nil
+	}
+	if n < 0 || variableTypes["integer"].Validate(schemaValue(value, "integer")) != nil {
+		return nil, specError(InvalidVariablesSchema, path, "expected a nonnegative integer")
 	}
 	switch key {
-	case "minimum", "maximum":
-		if r.kind != "number" && r.kind != "integer" {
-			return specError(InvalidVariablesSchema, path, "numeric bound requires number or integer")
+	case "minLength", "maxLength":
+		if r.kind != "string" {
+			return nil, specError(InvalidVariablesSchema, path, "length bound requires string")
 		}
-		if key == "minimum" {
-			r.minimum = &n
-		} else {
-			r.maximum = &n
+	case "minItems", "maxItems":
+		if r.kind != "array" {
+			return nil, specError(InvalidVariablesSchema, path, "item bound requires array")
+		}
+	}
+	r.bounds[key] = &n
+	// The validator stores counts as int. Larger bounds exceed any possible
+	// Go array or string length.
+	if n >= float64(math.MaxInt) {
+		return math.MaxInt, nil
+	}
+	return n, nil
+}
+
+// schemaValue adapts Go values to the types expected by jsonschema. Nil
+// represents an unsupported value since the variable schema disallows null.
+func schemaValue(value any, kind string) any {
+	switch value := value.(type) {
+	case string:
+		if utf8.ValidString(value) {
+			return value
+		}
+	case bool:
+		return value
+	case []string, []any:
+		if values, ok := stringArray(value); ok {
+			return jsonStrings(values)
 		}
 	default:
-		if n < 0 || !isInteger(value, n) {
-			return specError(InvalidVariablesSchema, path, "expected a nonnegative integer")
+		number, ok := numberOf(value)
+		if !ok {
+			return nil
 		}
-		switch key {
-		case "minLength", "maxLength":
-			if r.kind != "string" {
-				return specError(InvalidVariablesSchema, path, "length bound requires string")
-			}
-			if key == "minLength" {
-				r.minLength = &n
-			} else {
-				r.maxLength = &n
-			}
-		case "minItems", "maxItems":
-			if r.kind != "array" {
-				return specError(InvalidVariablesSchema, path, "item bound requires array")
-			}
-			if key == "minItems" {
-				r.minItems = &n
-			} else {
-				r.maxItems = &n
+		// Compare numbers in the same binary64 domain as their digest. For
+		// integers, first reject a JSON decimal that only rounds to an integer.
+		if literal, ok := value.(json.Number); ok && kind == "integer" {
+			if number == 0 {
+				mantissa := string(literal)
+				if i := strings.IndexAny(mantissa, "eE"); i >= 0 {
+					mantissa = mantissa[:i]
+				}
+				if strings.Trim(mantissa, "-0.") != "" {
+					return nil
+				}
+			} else if variableTypes["integer"].Validate(literal) != nil {
+				return nil
 			}
 		}
+		return number
 	}
 	return nil
 }
 
-func (r *variableRule) matchesType(value any) bool {
-	switch r.kind {
-	case "string":
-		s, ok := value.(string)
-		return ok && utf8.ValidString(s)
-	case "boolean":
-		_, ok := value.(bool)
-		return ok
-	case "array":
-		_, ok := stringArray(value)
-		return ok
-	case "number", "integer":
-		n, ok := numberOf(value)
-		return ok && (r.kind == "number" || isInteger(value, n))
+func jsonStrings(values []string) []any {
+	out := make([]any, len(values))
+	for i, value := range values {
+		out[i] = value
 	}
-	return false
-}
-
-func (r *variableRule) accepts(value any) bool {
-	if !r.matchesType(value) {
-		return false
-	}
-	if r.hasConst || r.enum != nil {
-		key := variableKey(value)
-		if r.hasConst && key != variableKey(r.constant) {
-			return false
-		}
-		if _, ok := r.enum[key]; r.enum != nil && !ok {
-			return false
-		}
-	}
-	switch r.kind {
-	case "string":
-		return within(float64(utf8.RuneCountInString(value.(string))), r.minLength, r.maxLength)
-	case "number", "integer":
-		n, _ := numberOf(value)
-		return within(n, r.minimum, r.maximum)
-	case "array":
-		values, _ := stringArray(value)
-		if !within(float64(len(values)), r.minItems, r.maxItems) {
-			return false
-		}
-		for _, item := range values {
-			if !r.items.accepts(item) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func within(value float64, min, max *float64) bool {
-	return (min == nil || value >= *min) && (max == nil || value <= *max)
-}
-
-// variableKey compares values in the same JSON number domain as their digest.
-// Callers validate the type before constructing a key.
-func variableKey(value any) string {
-	switch value := value.(type) {
-	case string:
-		return "s:" + value
-	case bool:
-		return strconv.FormatBool(value)
-	case []string, []any:
-		list, _ := stringArray(value)
-		data, _ := json.Marshal(list)
-		return string(data)
-	default:
-		n, _ := numberOf(value)
-		return string(appendCanonicalNumber(nil, n))
-	}
-}
-
-func isInteger(value any, number float64) bool {
-	n, ok := value.(json.Number)
-	if !ok {
-		return math.Trunc(number) == number
-	}
-	// A JSON decimal can round to a whole binary64 number. Test the literal
-	// for integrality so an explicitly fractional input still fails.
-	s := strings.TrimPrefix(string(n), "-")
-	expAt := strings.IndexAny(s, "eE")
-	exp := 0
-	if expAt >= 0 {
-		var err error
-		exp, err = strconv.Atoi(s[expAt+1:])
-		if err != nil {
-			// A nonzero mantissa with an unrepresentably large positive
-			// exponent has already failed the finite number check.
-			exp = -len(s)
-		}
-		s = s[:expAt]
-	}
-	whole, fraction, _ := strings.Cut(s, ".")
-	digits := whole + fraction
-	nonzero := strings.TrimRight(digits, "0")
-	return nonzero == "" || exp >= len(fraction)-(len(digits)-len(nonzero))
+	return out
 }
 
 func numberOf(value any) (float64, bool) {
@@ -435,63 +475,80 @@ func stringArray(value any) ([]string, bool) {
 	return nil, false
 }
 
-func supportedVariable(value any) bool {
-	switch value := value.(type) {
-	case string:
-		return utf8.ValidString(value)
-	case bool:
-		return true
-	case []string, []any:
-		_, ok := stringArray(value)
-		return ok
-	default:
-		_, ok := numberOf(value)
-		return ok
-	}
-}
-
-// MergeVariables applies defaults in precedence order and validates the result.
+// MergeVariables validates the variables schema, then overlays schema defaults,
+// caller defaults, and runtime values in that order. It returns a new map
+// containing the original Go values and reports InvalidVariablesSchema or
+// InvalidPromptVariables on validation failure.
 func MergeVariables(raw, defaults, runtime map[string]any) (map[string]any, error) {
 	schema, err := parseVariablesSchema(raw)
 	if err != nil {
 		return nil, err
 	}
-	return schema.merge(defaults, runtime)
-}
-
-func (s *variableSchema) merge(defaults, runtime map[string]any) (map[string]any, error) {
 	values := make(map[string]any)
-	for name, rule := range s.properties {
+	for name, rule := range schema.properties {
 		if rule.hasDefault {
 			values[name] = rule.defaultValue
 		}
 	}
 	maps.Copy(values, defaults)
 	maps.Copy(values, runtime)
-	for _, name := range slices.Sorted(maps.Keys(values)) {
-		rule, declared := s.properties[name]
-		if !declared && !s.additional {
-			return nil, specError(
-				InvalidPromptVariables,
-				"variables",
-				"additional variables are not allowed",
-			)
+	instance := make(map[string]any, len(values))
+	for name, value := range values {
+		var kind string
+		if rule := schema.properties[name]; rule != nil {
+			kind = rule.kind
 		}
-		if !declared && !supportedVariable(values[name]) {
-			return nil, specError(InvalidPromptVariables, "variables", "unsupported variable value")
-		}
-		if declared && !rule.accepts(values[name]) {
-			return nil, specError(
-				InvalidPromptVariables,
-				"variables."+name,
-				"value violates the variable schema",
-			)
-		}
+		instance[name] = schemaValue(value, kind)
 	}
-	for _, name := range slices.Sorted(maps.Keys(s.required)) {
-		if _, ok := values[name]; !ok {
-			return nil, specError(InvalidPromptVariables, "variables."+name, "required variable is missing")
-		}
+	if err := schema.compiled.Validate(instance); err != nil {
+		return nil, schema.mergeError(err.(*jsonschema.ValidationError))
 	}
 	return values, nil
+}
+
+func (s *variableSchema) mergeError(err *jsonschema.ValidationError) *Error {
+	// The library visits properties in map order. Report the first invalid
+	// supplied variable by name, then the first missing required variable.
+	var invalidName string
+	var hasInvalid bool
+	record := func(name string) {
+		if !hasInvalid || name < invalidName {
+			invalidName, hasInvalid = name, true
+		}
+	}
+	var missing []string
+	var collect func(*jsonschema.ValidationError)
+	collect = func(problem *jsonschema.ValidationError) {
+		if len(problem.Causes) != 0 {
+			for _, cause := range problem.Causes {
+				collect(cause)
+			}
+			return
+		}
+		switch problemKind := problem.ErrorKind.(type) {
+		case *kind.Required:
+			missing = problemKind.Missing
+		case *kind.AdditionalProperties:
+			for _, name := range problemKind.Properties {
+				record(name)
+			}
+		default:
+			record(problem.InstanceLocation[0])
+		}
+	}
+	collect(err)
+	switch {
+	case !hasInvalid:
+		return specError(
+			InvalidPromptVariables,
+			"variables."+slices.Min(missing),
+			"required variable is missing",
+		)
+	case s.properties[invalidName] != nil:
+		return specError(InvalidPromptVariables, "variables."+invalidName, "value violates the variable schema")
+	case s.additional:
+		return specError(InvalidPromptVariables, "variables", "unsupported variable value")
+	default:
+		return specError(InvalidPromptVariables, "variables", "additional variables are not allowed")
+	}
 }

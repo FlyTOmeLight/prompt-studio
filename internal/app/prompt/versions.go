@@ -6,11 +6,11 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"time"
 	"unicode/utf8"
 
 	"github.com/FlyTOmeLight/artifact-go/sdk/go/artifactv1"
 	"github.com/FlyTOmeLight/prompt-studio/pkg/promptspec"
+	serrors "github.com/FlyTOmeLight/server-go/errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -18,32 +18,9 @@ import (
 	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
-type versionSummary struct {
-	VersionID     string    `json:"versionID"`
-	Number        int64     `json:"number"`
-	VersionURI    string    `json:"versionURI"`
-	CommitMessage string    `json:"commitMessage,omitempty"`
-	CreatedBy     string    `json:"createdBy,omitempty"`
-	PublishedAt   time.Time `json:"publishedAt"`
-}
-
-type publication struct {
-	draftSource
-	DraftID                 string `json:"draftID"`
-	ExpectedDraftRevision   *int64 `json:"expectedDraftRevision"`
-	CommitMessage           string `json:"commitMessage"`
-	DeleteDraftAfterPublish bool   `json:"deleteDraftAfterPublish"`
-}
-
 type publicationAnnotations struct {
 	RequestKey  string `json:"requestKey"`
 	Fingerprint string `json:"requestFingerprint"`
-}
-
-type publishResponse struct {
-	Version             promptv1.ProjectVersion `json:"version"`
-	DraftRetained       bool                    `json:"draftRetained"`
-	DraftRetainedReason string                  `json:"draftRetainedReason,omitempty"`
 }
 
 func (r *request) versionView(v *artifactv1.VersionResponse) (promptv1.ProjectVersion, error) {
@@ -90,7 +67,7 @@ func (r *request) versionView(v *artifactv1.VersionResponse) (promptv1.ProjectVe
 	return out, failure(503, "ArtifactStoreUnavailable", "Artifact Store returned invalid version content")
 }
 
-func (s *Controller) versionByNumber(r *request, number int64) (*artifactv1.VersionResponse, error) {
+func (s *Service) versionByNumber(r *request, number int64) (*artifactv1.VersionResponse, error) {
 	if number < 1 {
 		return nil, invalid("versionNumber must be positive")
 	}
@@ -112,7 +89,7 @@ func (s *Controller) versionByNumber(r *request, number int64) (*artifactv1.Vers
 	return v, nil
 }
 
-func (s *Controller) versionByID(r *request, id string) (*artifactv1.VersionResponse, error) {
+func (s *Service) versionByID(r *request, id string) (*artifactv1.VersionResponse, error) {
 	v, err := s.artifact.GetVersion(r.ctx, r.identity, &artifactv1.GetVersionRequest{
 		VersionPath: artifactv1.VersionPath{ArtifactPath: r.path(), VersionID: id},
 	})
@@ -122,8 +99,8 @@ func (s *Controller) versionByID(r *request, id string) (*artifactv1.VersionResp
 	return v, nil
 }
 
-func (s *Controller) getVersion(r *request) (any, error) {
-	n, err := positive(r.http.Param("number"))
+func (s *Service) getVersion(r *request, input promptv1.VersionPath) (*promptv1.ProjectVersion, error) {
+	n, err := positive(input.Number)
 	if err != nil {
 		return nil, err
 	}
@@ -131,14 +108,12 @@ func (s *Controller) getVersion(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return r.versionView(v)
+	out, err := r.versionView(v)
+	return &out, err
 }
 
-func (s *Controller) listVersions(r *request) (any, error) {
-	p, err := page(r)
-	if err != nil {
-		return nil, err
-	}
+func (s *Service) listVersions(r *request, input promptv1.ListVersionsRequest) (*promptv1.ListVersionsResponse, error) {
+	p := artifactPage(input.PageQuery)
 	versions, err := s.artifact.ListVersions(
 		r.ctx,
 		r.identity,
@@ -147,8 +122,8 @@ func (s *Controller) listVersions(r *request) (any, error) {
 	if err != nil {
 		return nil, artifactError(err)
 	}
-	out := listResponse[versionSummary]{
-		Items:      make([]versionSummary, 0, len(versions.Items)),
+	out := promptv1.ListVersionsResponse{
+		Items:      make([]promptv1.VersionSummary, 0, len(versions.Items)),
 		NextCursor: versions.NextCursor,
 	}
 	views := make([]promptv1.ProjectVersion, 0, len(versions.Items))
@@ -168,13 +143,13 @@ func (s *Controller) listVersions(r *request) (any, error) {
 			linked = append(linked, v.Number)
 		}
 		views = append(views, v)
-		out.Items = append(out.Items, versionSummary{
+		out.Items = append(out.Items, promptv1.VersionSummary{
 			VersionID: v.VersionID, Number: v.Number, VersionURI: v.VersionURI,
 			CommitMessage: message, CreatedBy: v.CreatedBy, PublishedAt: v.PublishedAt,
 		})
 	}
 	// A newer version may have advanced the high-water mark while a previous
-	// publication failed to record its dependencies. Check the page in one read.
+	// Publication failed to record its dependencies. Check the page in one read.
 	counts := make(map[int64]int, len(linked))
 	if len(linked) != 0 {
 		var rows []struct {
@@ -200,16 +175,16 @@ func (s *Controller) listVersions(r *request) (any, error) {
 			}
 		}
 	}
-	return out, nil
+	return &out, nil
 }
 
-func (s *Controller) snippetAsset(r *request, artifactID string) (*table.PromptAsset, error) {
+func (s *Service) snippetAsset(r *request, artifactID string) (*table.PromptAsset, error) {
 	var a table.PromptAsset
 	err := s.assetScope(r).Where("kind = ? AND artifact_id = ?", kindSnippet, artifactID).Take(&a).Error
 	return &a, err
 }
 
-func (s *Controller) compile(r *request, source draftSource, message string) (json.RawMessage, error) {
+func (s *Service) compile(r *request, source promptv1.DraftSource, message string) (json.RawMessage, error) {
 	if _, err := r.validateSource(source); err != nil {
 		return nil, err
 	}
@@ -249,7 +224,7 @@ func (s *Controller) compile(r *request, source draftSource, message string) (js
 		}
 		if err != nil {
 			api := artifactError(err)
-			if api.status == 403 {
+			if api.Status == 403 {
 				return nil, failure(403, "SnippetAccessDenied", "Referenced snippet cannot be read")
 			}
 			return nil, api
@@ -290,11 +265,10 @@ func (s *Controller) compile(r *request, source draftSource, message string) (js
 	return json.Marshal(version)
 }
 
-func (s *Controller) publishVersion(r *request) (any, error) {
-	input := publication{DeleteDraftAfterPublish: true}
-	if err := readJSON(r, &input); err != nil {
-		return nil, err
-	}
+func (s *Service) publishVersion(
+	r *request,
+	input promptv1.PublishVersionRequest,
+) (*promptv1.PublishVersionResponse, error) {
 	if utf8.RuneCountInString(input.CommitMessage) > 512 {
 		return nil, invalid("commitMessage exceeds 512 characters")
 	}
@@ -318,10 +292,10 @@ func (s *Controller) publishVersion(r *request) (any, error) {
 	if err != nil {
 		// A prior attempt may have committed remotely before this draft was
 		// deleted or revised, or before a referenced snippet was archived.
-		var api *apiError
-		if errors.As(err, &api) && (api.code == "ArtifactArchived" || api.code == "SnippetArchived" ||
-			api.code == "RevisionConflict" || api.code == "IdempotentParameterMismatch" ||
-			(input.DraftID != "" && api.status == 404)) {
+		var api *serrors.Error
+		if errors.As(err, &api) && (api.Code == "ArtifactArchived" || api.Code == "SnippetArchived" ||
+			api.Code == "RevisionConflict" || api.Code == "IdempotentParameterMismatch" ||
+			(input.DraftID != "" && api.Status == 404)) {
 			prior, lookupErr := s.findPublication(r, annotation)
 			if lookupErr != nil {
 				return nil, lookupErr
@@ -341,39 +315,39 @@ func (s *Controller) publishVersion(r *request) (any, error) {
 	if err := s.recordVersion(r, resolved); err != nil {
 		return nil, err
 	}
-	out := publishResponse{Version: resolved}
+	out := promptv1.PublishVersionResponse{Version: resolved}
 	if input.DraftID == "" {
-		return out, nil
+		return &out, nil
 	}
 	if !input.DeleteDraftAfterPublish {
 		out.DraftRetained, out.DraftRetainedReason = true, "DeleteNotRequested"
-		return out, nil
+		return &out, nil
 	}
 	err = s.artifact.DeleteDraft(r.ctx, r.identity, &artifactv1.DeleteDraftRequest{
 		DraftPath: r.draftPath(input.DraftID), ExpectedRevision: input.ExpectedDraftRevision,
 	})
 	if err != nil && !isMissing(err) {
 		out.DraftRetained, out.DraftRetainedReason = true, "DraftDeletionFailed"
-		if draftError(err).code == "RevisionConflict" {
+		if draftError(err).Code == "RevisionConflict" {
 			out.DraftRetainedReason = "DraftRevisionConflict"
 		}
 	}
-	return out, nil
+	return &out, nil
 }
 
-func (s *Controller) publish(
+func (s *Service) publish(
 	r *request,
-	input publication,
+	input promptv1.PublishVersionRequest,
 	annotation publicationAnnotations,
 ) (*artifactv1.VersionResponse, error) {
 	if err := r.writable(); err != nil {
 		return nil, err
 	}
-	source := input.draftSource
+	source := input.DraftSource
 	if input.DraftID != "" {
 		draft, err := s.fetchDraft(r, input.DraftID)
 		if err != nil {
-			return nil, draftError(err)
+			return nil, err
 		}
 		if draft.Revision != *input.ExpectedDraftRevision {
 			return nil, failure(409, "RevisionConflict", "Draft revision changed")
@@ -404,7 +378,7 @@ func (s *Controller) publish(
 	return v, nil
 }
 
-func (s *Controller) findPublication(r *request, req publicationAnnotations) (*artifactv1.VersionResponse, error) {
+func (s *Service) findPublication(r *request, req publicationAnnotations) (*artifactv1.VersionResponse, error) {
 	// The upstream list can filter only by version number. A replay after
 	// draft deletion has no version number and must recover it via annotations.
 	p := artifactv1.PageQuery{Limit: 100}
@@ -440,7 +414,7 @@ func (s *Controller) findPublication(r *request, req publicationAnnotations) (*a
 	}
 }
 
-func (s *Controller) recordVersion(r *request, version promptv1.ProjectVersion) error {
+func (s *Service) recordVersion(r *request, version promptv1.ProjectVersion) error {
 	// Read immutable dependencies before starting the projection transaction.
 	deps := []table.PromptDependency{}
 	if version.PromptPayload != nil {

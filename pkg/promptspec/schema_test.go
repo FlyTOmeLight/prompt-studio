@@ -2,6 +2,7 @@ package promptspec
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"reflect"
 	"testing"
@@ -239,5 +240,59 @@ func TestMergeVariablesAndRenderTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = MergeVariables(open, nil, map[string]any{"extra": map[string]any{"nested": "unsupported"}})
+	wantCode(t, err, InvalidPromptVariables)
+}
+
+func TestVariableValidationErrorPaths(t *testing.T) {
+	schema := fields(map[string]any{
+		"a": property("boolean"),
+		"b": property("string"),
+		"c": map[string]any{"type": "array", "items": map[string]any{"type": "string", "minLength": 1}},
+	})
+	schema["required"] = []string{"b", "a"}
+	open := map[string]any{"type": "object"}
+	invalidDefault := fields(map[string]any{
+		"list": map[string]any{
+			"type": "array", "items": map[string]any{"type": "string", "minLength": 1, "default": ""},
+		},
+	})
+	for _, tt := range []struct {
+		name            string
+		schema, runtime map[string]any
+		code            ErrorCode
+		path            string
+	}{
+		{name: "required_sorted", schema: schema, runtime: nil, code: InvalidPromptVariables, path: "variables.a"},
+		{name: "value_before_required", schema: schema, runtime: map[string]any{"c": []string{""}}, code: InvalidPromptVariables, path: "variables.c"},
+		{name: "values_sorted", schema: schema, runtime: map[string]any{"c": []string{""}, "a": ""}, code: InvalidPromptVariables, path: "variables.a"},
+		{name: "closed_additional", schema: schema, runtime: map[string]any{"A": true, "a": ""}, code: InvalidPromptVariables, path: "variables"},
+		{name: "open_additional", schema: open, runtime: map[string]any{"x": []any{42}}, code: InvalidPromptVariables, path: "variables"},
+		{name: "item_default", schema: invalidDefault, runtime: nil, code: InvalidVariablesSchema, path: "variablesSchema.properties.list.items.default"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := MergeVariables(tt.schema, nil, tt.runtime)
+			var spec *Error
+			if !errors.As(err, &spec) || spec.Code != tt.code || spec.Path != tt.path {
+				t.Fatalf("MergeVariables error = %v, want %s at %s", err, tt.code, tt.path)
+			}
+		})
+	}
+}
+
+func TestVariableSchemaBinary64Comparison(t *testing.T) {
+	type count int64
+	schema := fields(map[string]any{
+		"value": map[string]any{
+			"type":    "integer",
+			"const":   json.Number("9007199254740993"),
+			"maximum": json.Number("9007199254740992"),
+		},
+	})
+	input := map[string]any{"value": count(9007199254740993)}
+	got, err := MergeVariables(schema, nil, input)
+	if err != nil || !reflect.DeepEqual(got, input) {
+		t.Fatalf("MergeVariables = %#v, %v, want original value %#v", got, err, input)
+	}
+	_, err = MergeVariables(schema, nil, map[string]any{"value": json.Number("9007199254740992.01")})
 	wantCode(t, err, InvalidPromptVariables)
 }

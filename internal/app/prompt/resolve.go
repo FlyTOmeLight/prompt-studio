@@ -2,19 +2,15 @@ package prompt
 
 import (
 	"encoding/json"
-	"net/http"
 	"net/url"
 
 	"github.com/FlyTOmeLight/artifact-go/sdk/go/artifactv1"
 	"github.com/FlyTOmeLight/prompt-studio/pkg/promptspec"
+
+	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
-type versionSelector struct {
-	VersionNumber *int64  `json:"versionNumber"`
-	Alias         *string `json:"alias"`
-}
-
-func (s *Controller) resolveSelector(r *request, input versionSelector) (*artifactv1.VersionResponse, error) {
+func (s *Service) resolveSelector(r *request, input promptv1.VersionSelector) (*artifactv1.VersionResponse, error) {
 	if (input.VersionNumber == nil) == (input.Alias == nil) {
 		return nil, invalid("Provide exactly one version number or alias")
 	}
@@ -39,61 +35,21 @@ func (s *Controller) resolveSelector(r *request, input versionSelector) (*artifa
 	return resolved.Version, nil
 }
 
-func (s *Controller) resolve(r *request) (any, error) {
+func (s *Service) resolve(r *request, input promptv1.VersionSelector) (*promptv1.ProjectVersion, error) {
 	if r.asset.Kind != kindPrompt {
 		return nil, invalid("Only prompt assets can be resolved")
-	}
-	var input versionSelector
-	if r.http.Request.Method == http.MethodGet {
-		values := r.http.Request.URL.Query()
-		if raw, ok := values["alias"]; ok {
-			if len(raw) != 1 {
-				return nil, invalid("Provide one alias")
-			}
-			input.Alias = &raw[0]
-		}
-		rawVersion := values["version"]
-		if len(rawVersion) != 0 {
-			if len(rawVersion) != 1 {
-				return nil, invalid("Provide one version")
-			}
-			n, err := positive(rawVersion[0])
-			if err != nil {
-				return nil, err
-			}
-			input.VersionNumber = &n
-		}
-	} else if err := readJSON(r, &input); err != nil {
-		return nil, err
 	}
 	v, err := s.resolveSelector(r, input)
 	if err != nil {
 		return nil, err
 	}
-	return r.versionView(v)
+	out, err := r.versionView(v)
+	return &out, err
 }
 
-type renderResponse struct {
-	PromptType      promptspec.PromptType         `json:"promptType"`
-	SystemPrompt    *string                       `json:"systemPrompt,omitempty"`
-	Messages        *[]promptspec.RenderedMessage `json:"messages,omitempty"`
-	OutputSchema    map[string]any                `json:"outputSchema,omitempty"`
-	VariablesDigest string                        `json:"variablesDigest"`
-	Manifest        promptspec.RenderManifest     `json:"manifest"`
-}
-
-func (s *Controller) render(r *request) (any, error) {
+func (s *Service) render(r *request, input promptv1.RenderRequest) (*promptv1.RenderResponse, error) {
 	if r.asset.Kind != kindPrompt {
 		return nil, invalid("Only prompt assets can be rendered")
-	}
-	var input struct {
-		versionSelector
-		DraftID      *string                                 `json:"draftID"`
-		Variables    map[string]any                          `json:"variables"`
-		Placeholders map[string][]promptspec.RenderedMessage `json:"placeholders"`
-	}
-	if err := readJSON(r, &input); err != nil {
-		return nil, err
 	}
 	var p *promptspec.PromptVersionPayload
 	if input.DraftID != nil {
@@ -102,7 +58,7 @@ func (s *Controller) render(r *request) (any, error) {
 		}
 		d, err := s.fetchDraft(r, *input.DraftID)
 		if err != nil {
-			return nil, draftError(err)
+			return nil, err
 		}
 		source, err := parseSource(kindPrompt, d.Payload)
 		if err != nil {
@@ -117,7 +73,7 @@ func (s *Controller) render(r *request) (any, error) {
 			return nil, err
 		}
 	} else {
-		v, err := s.resolveSelector(r, input.versionSelector)
+		v, err := s.resolveSelector(r, input.VersionSelector)
 		if err != nil {
 			return nil, err
 		}
@@ -134,8 +90,8 @@ func renderPayload(
 	p *promptspec.PromptVersionPayload,
 	variables map[string]any,
 	placeholders map[string][]promptspec.RenderedMessage,
-) (renderResponse, error) {
-	out := renderResponse{PromptType: p.PromptType, OutputSchema: p.OutputSchema}
+) (*promptv1.RenderResponse, error) {
+	out := &promptv1.RenderResponse{PromptType: p.PromptType, OutputSchema: p.OutputSchema}
 	var err error
 	if p.PromptType == promptspec.TypeText {
 		if placeholders != nil {

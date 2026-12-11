@@ -7,17 +7,24 @@ import (
 
 	"github.com/FlyTOmeLight/forge-tenant-api/sdk/go/tenantv1"
 	"github.com/FlyTOmeLight/server-go/db"
-
-	"github.com/FlyTOmeLight/prompt-studio/internal/client"
 )
 
+// Config holds the independent Prompt Studio server configuration.
 type Config struct {
-	DB                       db.Config
-	ForgeTenant              tenantv1.Config
-	Artifact                 client.ArtifactConfig
+	// DB configures PostgreSQL and optional schema migration.
+	DB db.Config
+
+	// ForgeTenant configures access to Forge Tenant.
+	ForgeTenant tenantv1.Config
+
+	// Artifact configures access to Artifact Store.
+	Artifact ArtifactConfig
+
+	// ReleaseReconcileInterval is the interval between expired lease checks.
 	ReleaseReconcileInterval time.Duration
 }
 
+// Validate checks the required process configuration before opening resources.
 func (cfg Config) Validate() error {
 	if cfg.DB.Driver != db.DriverPostgreSQL {
 		return errors.New("Prompt Studio requires DB.Driver = PostgreSQL")

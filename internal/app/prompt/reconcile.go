@@ -3,14 +3,16 @@ package prompt
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"time"
 
 	"github.com/FlyTOmeLight/artifact-go/sdk/go/artifactv1"
+	"github.com/FlyTOmeLight/server-go/cron"
+	"github.com/FlyTOmeLight/server-go/logger"
 	"gorm.io/gorm"
 
 	"github.com/FlyTOmeLight/prompt-studio/internal/client"
 	"github.com/FlyTOmeLight/prompt-studio/internal/table"
+	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
 func terminalFields(status string, revision *int64, meta auditReplay) map[string]any {
@@ -20,7 +22,7 @@ func terminalFields(status string, revision *int64, meta auditReplay) map[string
 	}
 }
 
-func (s *Controller) backfillArchivedAt(ctx context.Context, assetID any, updatedAt time.Time) {
+func (s *Service) backfillArchivedAt(ctx context.Context, assetID any, updatedAt time.Time) {
 	archived := updatedAt
 	if archived.IsZero() {
 		archived = time.Now().UTC()
@@ -32,7 +34,11 @@ func (s *Controller) backfillArchivedAt(ctx context.Context, assetID any, update
 		Update("archived_at", archived).Error
 }
 
-func (s *Controller) putRelease(r *request, row *table.PromptReleaseAudit, meta auditReplay) (any, error) {
+func (s *Service) putRelease(
+	r *request,
+	row *table.PromptReleaseAudit,
+	meta auditReplay,
+) (*promptv1.ReleaseAudit, error) {
 	// The Artifact API uses revision CAS and has no requestKey field on PutAlias.
 	// The persisted request key above prevents all duplicate downstream writes.
 	timeout, cancel := context.WithDeadline(r.ctx, *row.LeaseUntil)
@@ -53,7 +59,7 @@ func (s *Controller) putRelease(r *request, row *table.PromptReleaseAudit, meta 
 			s.backfillArchivedAt(r.ctx, r.asset.ID, remote.UpdatedAt)
 			api = failure(409, "ArtifactArchived", "Asset is archived")
 		}
-		meta.Failure = &auditFailure{Status: api.status, Code: api.code, Message: api.message}
+		meta.Failure = newAuditFailure(api)
 		writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(r.ctx), 5*time.Second)
 		defer cancelWrite()
 		if err := s.db.WithContext(writeCtx).Model(row).Where("status = 'pending'").
@@ -79,8 +85,7 @@ func (s *Controller) putRelease(r *request, row *table.PromptReleaseAudit, meta 
 	} else if err != nil && !client.IsOperationOutcomeUnknown(err) && errors.As(err, &upstream) &&
 		upstream.Status >= 400 && upstream.Status < 500 && upstream.Status != 408 && upstream.Status != 429 {
 		status = "failed"
-		api := artifactError(err)
-		meta.Failure = &auditFailure{Status: api.status, Code: api.code, Message: api.message}
+		meta.Failure = newAuditFailure(artifactError(err))
 	} else {
 		return nil, failure(
 			503,
@@ -114,23 +119,8 @@ func applied(row *table.PromptReleaseAudit, meta auditReplay, alias *artifactv1.
 		alias.Target.Sequence == row.ToVersion
 }
 
-// RunReconciler scans expired pending releases until the service context ends.
-func (s *Controller) RunReconciler(ctx context.Context, interval time.Duration) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		if err := s.ReconcileExpired(ctx); err != nil && ctx.Err() == nil {
-			slog.ErrorContext(ctx, "Release reconciliation failed", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-func (s *Controller) ReconcileExpired(ctx context.Context) error {
+// ReconcileExpired checks expired pending releases against Artifact Store.
+func (s *Service) ReconcileExpired(ctx context.Context) error {
 	const eligible = "status = 'pending' AND lease_until < NOW()"
 	var rows []table.PromptReleaseAudit
 	if err := s.db.WithContext(ctx).
@@ -159,20 +149,13 @@ func (s *Controller) ReconcileExpired(ctx context.Context) error {
 			failures = append(failures, change.Error)
 		}
 		if change.RowsAffected == 1 && fields["status"] == "unknown" {
-			slog.WarnContext(
-				ctx,
-				"Release requires manual resolution",
-				"auditID",
-				row.ID,
-				"alias",
-				row.Alias,
-			)
+			logger.Warnf(ctx, "Release audit %s for alias %s requires manual resolution", row.ID, row.Alias)
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func (s *Controller) reconcile(
+func (s *Service) reconcile(
 	ctx context.Context,
 	row *table.PromptReleaseAudit,
 	meta auditReplay,
@@ -205,11 +188,7 @@ func (s *Controller) reconcile(
 		}, nil
 	}
 	if current.Revision == row.FromAliasRevision && sameTarget(row.FromVersion, current.Target) {
-		meta.Failure = &auditFailure{
-			Status:  409,
-			Code:    "ReleaseFailed",
-			Message: "The alias update did not take effect",
-		}
+		meta.Failure = newAuditFailure(failure(409, "RevisionConflict", "The alias update did not take effect"))
 		return terminalFields("failed", nil, meta), nil
 	}
 	if meta.TargetID == "" && current.Target != nil && current.Target.Sequence == row.ToVersion {
@@ -231,3 +210,54 @@ func sameTarget(previous *int64, target *artifactv1.VersionIdentity) bool {
 	}
 	return *previous == target.Sequence
 }
+
+// NewReconcileManager schedules one pending lease scan per cron tick.
+func (s *Service) NewReconcileManager(interval time.Duration) (*cron.TaskManager, error) {
+	if interval < 0 {
+		return nil, errors.New("ReconcileInterval must be non-negative")
+	}
+	if interval == 0 {
+		interval = 5 * time.Second
+	}
+	if partial := interval % time.Second; partial != 0 {
+		// Round up without overflowing time.Duration.
+		interval -= partial
+		const maxInterval = time.Duration(1<<63 - 1)
+		if interval <= maxInterval-time.Second {
+			interval += time.Second
+		}
+	}
+	manager, err := cron.NewTaskManager(interval, 1, true)
+	if err != nil {
+		return nil, err
+	}
+	manager.SetErrorHandler(func(err error) {
+		if !errors.Is(err, context.Canceled) {
+			logger.Errorf(context.Background(), "Release reconciliation failed: %v", err)
+		}
+	})
+	task := &reconcileTask{service: s}
+	err = manager.RegisterSyncHandler(func(context.Context) (map[string]*cron.PeriodTask, error) {
+		// A PeriodTask starts once per instance. Each tick publishes a new
+		// instance for one scan, and the manager drains the previous instance.
+		return map[string]*cron.PeriodTask{task.Name(): cron.NewPeriodTask(task, nil, cron.Recreate, true)}, nil
+	})
+	if err != nil {
+		return nil, errors.Join(err, manager.Stop(context.Background()))
+	}
+	return manager, nil
+}
+
+type reconcileTask struct {
+	service *Service
+}
+
+var _ cron.Task = (*reconcileTask)(nil)
+
+func (t *reconcileTask) Name() string { return "prompt-release-reconciliation" }
+
+func (t *reconcileTask) Init(context.Context) error { return nil }
+
+func (t *reconcileTask) Start(ctx context.Context) error { return t.service.ReconcileExpired(ctx) }
+
+func (t *reconcileTask) Stop(context.Context) error { return nil }

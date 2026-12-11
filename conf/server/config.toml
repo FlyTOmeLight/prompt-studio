@@ -1,6 +1,7 @@
 AppName = "prompt-studio"
 AppCode = 100
 RunMode = "release"
+# Use whole seconds for the release lease cron.
 ReleaseReconcileInterval = "5s"
 
 [HTTPServer]

@@ -2,32 +2,16 @@ package prompt
 
 import (
 	"encoding/json"
+	"net/http"
 	"regexp"
-	"time"
 	"unicode/utf8"
 
 	"github.com/FlyTOmeLight/artifact-go/sdk/go/artifactv1"
 	"github.com/FlyTOmeLight/prompt-studio/pkg/promptspec"
+	serrors "github.com/FlyTOmeLight/server-go/errors"
+
+	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
-
-type draftSource struct {
-	PromptSource  *promptspec.PromptSourcePayload  `json:"promptSource,omitempty"`
-	SnippetSource *promptspec.SnippetSourcePayload `json:"snippetSource,omitempty"`
-}
-
-type draftSummary struct {
-	DraftID   string    `json:"draftID"`
-	Revision  int64     `json:"revision"`
-	CreatedBy string    `json:"createdBy,omitempty"`
-	UpdatedAt time.Time `json:"updatedAt"`
-}
-
-type draftResponse struct {
-	draftSummary
-	draftSource
-	AssetID string `json:"assetID"`
-	Kind    string `json:"kind"`
-}
 
 type draftAnnotations struct {
 	CreatedBy string `json:"createdBy"`
@@ -39,15 +23,19 @@ func (r *request) draftPath(id string) artifactv1.DraftPath {
 	return artifactv1.DraftPath{ArtifactPath: r.path(), DraftID: id}
 }
 
-func (s *Controller) fetchDraft(r *request, id string) (*artifactv1.DraftResponse, error) {
+func (s *Service) fetchDraft(r *request, id string) (*artifactv1.DraftResponse, error) {
 	if id == "" || utf8.RuneCountInString(id) > 64 {
 		return nil, invalid("Invalid draftID")
 	}
-	return s.artifact.GetDraft(r.ctx, r.identity, &artifactv1.GetDraftRequest{DraftPath: r.draftPath(id)})
+	draft, err := s.artifact.GetDraft(r.ctx, r.identity, &artifactv1.GetDraftRequest{DraftPath: r.draftPath(id)})
+	if err != nil {
+		return nil, draftError(err)
+	}
+	return draft, nil
 }
 
-func parseSource(kind string, payload json.RawMessage) (draftSource, error) {
-	var source draftSource
+func parseSource(kind string, payload json.RawMessage) (promptv1.DraftSource, error) {
+	var source promptv1.DraftSource
 	var err error
 	if kind == kindPrompt {
 		source.PromptSource = new(promptspec.PromptSourcePayload)
@@ -57,7 +45,7 @@ func parseSource(kind string, payload json.RawMessage) (draftSource, error) {
 		err = json.Unmarshal(payload, source.SnippetSource)
 	}
 	if err != nil || len(payload) == 0 {
-		return draftSource{}, failure(
+		return promptv1.DraftSource{}, failure(
 			503,
 			"ArtifactStoreUnavailable",
 			"Artifact Store returned invalid draft content",
@@ -66,7 +54,7 @@ func parseSource(kind string, payload json.RawMessage) (draftSource, error) {
 	return source, nil
 }
 
-func (r *request) validateSource(source draftSource) (json.RawMessage, error) {
+func (r *request) validateSource(source promptv1.DraftSource) (json.RawMessage, error) {
 	var value any
 	if p := source.PromptSource; p != nil && source.SnippetSource == nil && r.asset.Kind == kindPrompt {
 		if r.asset.PromptType == nil || (p.PromptType != "" && string(p.PromptType) != *r.asset.PromptType) ||
@@ -165,31 +153,29 @@ func validateRecommendedModel(model map[string]any) error {
 	return nil
 }
 
-func draftSummaryView(d *artifactv1.DraftResponse) draftSummary {
+func draftSummaryView(d *artifactv1.DraftResponse) promptv1.DraftSummary {
 	var a draftAnnotations
 	_ = json.Unmarshal(d.Annotations, &a)
-	return draftSummary{DraftID: d.ID, Revision: d.Revision, CreatedBy: a.CreatedBy, UpdatedAt: d.UpdatedAt}
+	return promptv1.DraftSummary{
+		DraftID:   d.ID,
+		Revision:  d.Revision,
+		CreatedBy: a.CreatedBy,
+		UpdatedAt: d.UpdatedAt,
+	}
 }
 
-func (r *request) draftView(d *artifactv1.DraftResponse) (draftResponse, error) {
+func (r *request) draftView(d *artifactv1.DraftResponse) (*promptv1.DraftResponse, error) {
 	source, err := parseSource(r.asset.Kind, d.Payload)
-	return draftResponse{
-		draftSummary: draftSummaryView(d),
-		draftSource:  source,
+	return &promptv1.DraftResponse{
+		DraftSummary: draftSummaryView(d),
+		DraftSource:  source,
 		Kind:         r.asset.Kind,
 		AssetID:      r.asset.ID.String(),
 	}, err
 }
 
-func (s *Controller) createDraft(r *request) (any, error) {
+func (s *Service) createDraft(r *request, input promptv1.CreateDraftRequest) (*promptv1.DraftResponse, error) {
 	if err := r.writable(); err != nil {
-		return nil, err
-	}
-	var input struct {
-		draftSource
-		SourceVersionNumber *int64 `json:"sourceVersionNumber"`
-	}
-	if err := readJSON(r, &input); err != nil {
 		return nil, err
 	}
 	if input.SourceVersionNumber != nil {
@@ -211,9 +197,9 @@ func (s *Controller) createDraft(r *request) (any, error) {
 				source.PromptSource.Snippets[name] = ref
 			}
 		}
-		input.draftSource = source
+		input.DraftSource = source
 	}
-	payload, err := r.validateSource(input.draftSource)
+	payload, err := r.validateSource(input.DraftSource)
 	if err != nil {
 		return nil, err
 	}
@@ -230,19 +216,16 @@ func (s *Controller) createDraft(r *request) (any, error) {
 	return r.draftView(draft)
 }
 
-func (s *Controller) getDraft(r *request) (any, error) {
-	d, err := s.fetchDraft(r, r.http.Param("draftID"))
+func (s *Service) getDraft(r *request, path promptv1.DraftPath) (*promptv1.DraftResponse, error) {
+	d, err := s.fetchDraft(r, path.DraftID)
 	if err != nil {
-		return nil, draftError(err)
+		return nil, err
 	}
 	return r.draftView(d)
 }
 
-func (s *Controller) listDrafts(r *request) (any, error) {
-	p, err := page(r)
-	if err != nil {
-		return nil, err
-	}
+func (s *Service) listDrafts(r *request, input promptv1.ListDraftsRequest) (*promptv1.ListDraftsResponse, error) {
+	p := artifactPage(input.PageQuery)
 	// The upstream list omits annotations.createdBy, so each item needs one
 	// detail lookup. Cap the page to bound those calls and preserve its cursor.
 	p.Limit = min(p.Limit, 20)
@@ -254,48 +237,45 @@ func (s *Controller) listDrafts(r *request) (any, error) {
 	if err != nil {
 		return nil, draftError(err)
 	}
-	out := listResponse[draftSummary]{
-		Items:      make([]draftSummary, 0, len(drafts.Items)),
+	out := promptv1.ListDraftsResponse{
+		Items:      make([]promptv1.DraftSummary, 0, len(drafts.Items)),
 		NextCursor: drafts.NextCursor,
 	}
 	for _, d := range drafts.Items {
 		full, err := s.fetchDraft(r, d.ID)
-		if isMissing(err) {
+		if serrors.IsStatusCode(err, http.StatusNotFound) {
 			continue
 		}
 		if err != nil {
-			return nil, draftError(err)
+			return nil, err
 		}
 		out.Items = append(out.Items, draftSummaryView(full))
 	}
-	return out, nil
+	return &out, nil
 }
 
-func (s *Controller) updateDraft(r *request) (any, error) {
+func (s *Service) updateDraft(
+	r *request,
+	draftID string,
+	input promptv1.UpdateDraftRequest,
+) (*promptv1.DraftResponse, error) {
 	if err := r.writable(); err != nil {
-		return nil, err
-	}
-	var input struct {
-		draftSource
-		ExpectedRevision int64 `json:"expectedRevision"`
-	}
-	if err := readJSON(r, &input); err != nil {
 		return nil, err
 	}
 	if input.ExpectedRevision < 1 {
 		return nil, invalid("expectedRevision must be positive")
 	}
-	path := r.draftPath(r.http.Param("draftID"))
+	path := r.draftPath(draftID)
 	if utf8.RuneCountInString(path.DraftID) > 64 {
 		return nil, invalid("Invalid draftID")
 	}
-	payload, err := r.validateSource(input.draftSource)
+	payload, err := r.validateSource(input.DraftSource)
 	if err != nil {
 		return nil, err
 	}
 	current, err := s.fetchDraft(r, path.DraftID)
 	if err != nil {
-		return nil, draftError(err)
+		return nil, err
 	}
 	draft, err := s.artifact.UpdateDraft(r.ctx, r.identity, &artifactv1.UpdateDraftRequest{
 		DraftPath: path, RequestKey: r.key(), Payload: payload, Annotations: current.Annotations,
@@ -307,19 +287,19 @@ func (s *Controller) updateDraft(r *request) (any, error) {
 	return r.draftView(&draft.Draft)
 }
 
-func (s *Controller) deleteDraft(r *request) (any, error) {
-	revision, err := positive(r.http.Query("expectedRevision"))
+func (s *Service) deleteDraft(r *request, input promptv1.DeleteDraftRequest) error {
+	revision, err := positive(input.ExpectedRevision)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	path := r.draftPath(r.http.Param("draftID"))
+	path := r.draftPath(input.DraftID)
 	if utf8.RuneCountInString(path.DraftID) > 64 {
-		return nil, invalid("Invalid draftID")
+		return invalid("Invalid draftID")
 	}
 	if err := s.artifact.DeleteDraft(r.ctx, r.identity, &artifactv1.DeleteDraftRequest{
 		DraftPath: path, ExpectedRevision: &revision,
 	}); err != nil {
-		return nil, draftError(err)
+		return draftError(err)
 	}
-	return nil, nil
+	return nil
 }

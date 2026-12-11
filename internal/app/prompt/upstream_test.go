@@ -23,7 +23,36 @@ func tenantPeer(t *testing.T) *httptest.Server {
 		switch r.URL.Path {
 		case "/internal/v1/scope/resolve":
 			req := decode[tenantv1.ResolveScopeRequest](t, r)
+			switch req.APIKey {
+			case "missing-scope-key":
+				success(
+					w,
+					404,
+					map[string]any{
+						"error": map[string]string{
+							"code":    "SCOPE_NOT_FOUND",
+							"message": "Scope not found",
+						},
+					},
+				)
+				return
+			case "unavailable-key":
+				success(
+					w,
+					503,
+					map[string]any{
+						"error": map[string]string{
+							"code":    "InternalError",
+							"message": "Unavailable",
+						},
+					},
+				)
+				return
+			}
 			actor := "writer"
+			if req.APIKey == "denied-key" {
+				actor = "denied"
+			}
 			if req.APIKey == "admin-key" {
 				actor = "admin"
 			}
@@ -34,8 +63,10 @@ func tenantPeer(t *testing.T) *httptest.Server {
 		case "/internal/v1/access/check":
 			req := decode[tenantv1.CheckAccessRequest](t, r)
 			success(w, 200, tenantv1.CheckAccessResponse{
-				Allowed:  req.Action != tenantv1.AccessManage || req.UserID == "admin",
-				TenantID: req.TenantID, ProjectID: req.ProjectID,
+				Allowed: req.UserID != "denied" &&
+					(req.Action != tenantv1.AccessManage || req.UserID == "admin"),
+				TenantID:  req.TenantID,
+				ProjectID: req.ProjectID,
 			})
 		default:
 			t.Errorf("unexpected tenant request %s", r.URL.Path)

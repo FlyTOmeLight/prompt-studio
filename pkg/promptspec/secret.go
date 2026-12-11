@@ -25,7 +25,8 @@ var secretPatterns = []struct {
 	},
 }
 
-// ScanSecrets reports the kind of credential without including its value.
+// ScanSecrets returns SecretDetected with the type of credential when text
+// matches a supported pattern. The error omits the credential value.
 func ScanSecrets(text string) error {
 	return scanSecrets(text, "")
 }

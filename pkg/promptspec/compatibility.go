@@ -6,16 +6,28 @@ import (
 	"slices"
 )
 
+// CompatibilityIssue describes a breaking change or an advisory finding.
 type CompatibilityIssue struct {
-	Code    string `json:"code"`
-	Path    string `json:"path"`
+	// Code identifies the type of change.
+	Code string `json:"code"`
+
+	// Path locates the affected field.
+	Path string `json:"path"`
+
+	// Message describes the effect of the change.
 	Message string `json:"message"`
 }
 
+// CompatibilityResult describes whether callers can use the target version.
 type CompatibilityResult struct {
-	Compatible      bool                 `json:"compatible"`
+	// Compatible is true when the comparison found no breaking changes.
+	Compatible bool `json:"compatible"`
+
+	// BreakingChanges contains changes that prevent callers from using the target.
 	BreakingChanges []CompatibilityIssue `json:"breakingChanges"`
-	Warnings        []CompatibilityIssue `json:"warnings"`
+
+	// Warnings contains changes callers may need to review before switching.
+	Warnings []CompatibilityIssue `json:"warnings"`
 }
 
 // CheckCompatibility checks current callers against the target version. A
@@ -217,13 +229,28 @@ func ruleTightened(old, target *variableRule) bool {
 	}
 	switch old.kind {
 	case "string":
-		return rangeTightened(old.minLength, old.maxLength, target.minLength, target.maxLength, 0)
+		return rangeTightened(
+			old.bounds["minLength"],
+			old.bounds["maxLength"],
+			target.bounds["minLength"],
+			target.bounds["maxLength"],
+			0,
+		)
 	case "number", "integer":
-		return (target.minimum != nil && (old.minimum == nil || *target.minimum > *old.minimum)) ||
-			(target.maximum != nil && (old.maximum == nil || *target.maximum < *old.maximum))
+		oldMin, oldMax := old.bounds["minimum"], old.bounds["maximum"]
+		newMin, newMax := target.bounds["minimum"], target.bounds["maximum"]
+		return (newMin != nil && (oldMin == nil || *newMin > *oldMin)) ||
+			(newMax != nil && (oldMax == nil || *newMax < *oldMax))
 	case "array":
-		return rangeTightened(old.minItems, old.maxItems, target.minItems, target.maxItems, 0) ||
-			(old.maxItems == nil || *old.maxItems > 0) && ruleTightened(old.items, target.items)
+		oldMax := old.bounds["maxItems"]
+		return rangeTightened(
+			old.bounds["minItems"],
+			oldMax,
+			target.bounds["minItems"],
+			target.bounds["maxItems"],
+			0,
+		) ||
+			(oldMax == nil || *oldMax > 0) && ruleTightened(old.items, target.items)
 	}
 	return false
 }

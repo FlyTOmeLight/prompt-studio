@@ -1,38 +1,30 @@
-package middleware
+package prompt
 
 import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"net/http"
 	"strings"
 	"unicode/utf8"
 
 	core "github.com/FlyTOmeLight/server-go/pkg"
 )
 
-const IdempotencyKeyHeader = "Idempotency-Key"
+const idempotencyKeyHeader = "Idempotency-Key"
 
-// RequireIdempotencyKey validates a mutation's key after the route authorizes the caller.
-func RequireIdempotencyKey(c *core.Context) {
-	values := c.Request.Header.Values(IdempotencyKeyHeader)
+// idempotencyKey is evaluated after authorization and before any business work.
+func idempotencyKey(c *core.Context) (string, error) {
+	values := c.Request.Header.Values(idempotencyKeyHeader)
 	if len(values) != 1 || strings.TrimSpace(values[0]) == "" ||
 		!utf8.ValidString(values[0]) || utf8.RuneCountInString(values[0]) > 64 {
-		AbortWithError(
-			c,
-			http.StatusBadRequest,
-			"InvalidParameter",
-			"Idempotency-Key must contain 1 to 64 characters",
-			nil,
-		)
-		return
+		return "", invalid("Idempotency-Key must contain 1 to 64 characters")
 	}
-	c.Next()
+	return values[0], nil
 }
 
-// DeriveRequestKey hashes the exact actor, concrete request path, and validated
+// deriveRequestKey hashes the exact actor, concrete request path, and validated
 // key. Length prefixes keep the field boundaries unambiguous.
-func DeriveRequestKey(actorID, path, idempotencyKey string) string {
+func deriveRequestKey(actorID, path, idempotencyKey string) string {
 	var input []byte
 	for _, value := range []string{actorID, path, idempotencyKey} {
 		input = binary.AppendUvarint(input, uint64(len(value)))

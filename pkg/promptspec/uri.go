@@ -8,13 +8,25 @@ import (
 	"unicode/utf8"
 )
 
+// ArtifactURI holds the parsed scope, artifact, and version or alias.
 type ArtifactURI struct {
-	TenantID     string
-	ProjectID    string // Empty for a tenant-scoped URI.
+	// TenantID is the tenant in the URI authority.
+	TenantID string
+
+	// ProjectID is the project identifier and is empty for tenant-scoped URIs.
+	ProjectID string
+
+	// ArtifactType is the artifact kind, such as prompt or prompt-snippet.
 	ArtifactType string
-	ArtifactID   string
-	VersionID    string
-	Alias        string
+
+	// ArtifactID is the artifact identifier.
+	ArtifactID string
+
+	// VersionID is the immutable version identifier and is empty for aliases.
+	VersionID string
+
+	// Alias is the named version pointer and is empty for immutable versions.
+	Alias string
 }
 
 var (
@@ -22,7 +34,8 @@ var (
 	artifactNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 )
 
-// ParseArtifactURI parses the version and alias forms accepted by Prompt Studio.
+// ParseArtifactURI parses a tenant- or project-scoped artifact version or alias
+// URI. Malformed URIs return InvalidParameter.
 func ParseArtifactURI(raw string) (ArtifactURI, error) {
 	invalid := specError(InvalidParameter, "artifactURI", "expected an artifact version or alias URI")
 	u, err := url.Parse(raw)
@@ -81,6 +94,8 @@ func validURISegment(part string) bool {
 		strings.IndexFunc(part, unicode.IsControl) < 0
 }
 
+// ValidateAgentPromptURI accepts project-scoped prompt versions and the
+// staging, preview, and production aliases. Other URIs return InvalidParameter.
 func ValidateAgentPromptURI(raw string) error {
 	u, err := ParseArtifactURI(raw)
 	if err != nil {
@@ -104,6 +119,9 @@ func ValidateAgentPromptURI(raw string) error {
 	}
 }
 
+// ValidateSnippetRefURI requires an immutable prompt-snippet version in the
+// given tenant and project. With allowTenantShared it also accepts tenant-scoped
+// versions in the same tenant. Invalid references return SnippetReferenceInvalid.
 func ValidateSnippetRefURI(raw, tenantID, projectID string, allowTenantShared bool) error {
 	u, err := ParseArtifactURI(raw)
 	if err != nil || u.ArtifactType != "prompt-snippet" || u.VersionID == "" {

@@ -1,0 +1,3758 @@
+{
+    "swagger": "2.0",
+    "info": {
+        "description": "Project-scoped prompt assets, drafts, immutable versions and release aliases.",
+        "title": "Prompt Studio API",
+        "contact": {},
+        "version": "0.1.0"
+    },
+    "basePath": "/",
+    "paths": {
+        "/v1/tenants/{tid}/projects/{pid}/prompts": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "List assets in a project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Page size",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor from a previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "prompt",
+                            "snippet"
+                        ],
+                        "type": "string",
+                        "description": "Asset kind",
+                        "name": "kind",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "text",
+                            "chat"
+                        ],
+                        "type": "string",
+                        "description": "Prompt type",
+                        "name": "promptType",
+                        "in": "query"
+                    },
+                    {
+                        "maxLength": 128,
+                        "type": "string",
+                        "description": "Search name or description",
+                        "name": "query",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Include archived assets",
+                        "name": "includeArchived",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ListAssetsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Create a prompt or snippet asset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.CreateAssetRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.AssetResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Get an asset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.AssetResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Update asset metadata",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.UpdateAssetRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.AssetResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "List release aliases",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ListAliasesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/compatibility": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Check whether a version is compatible with the alias target",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "staging",
+                            "preview",
+                            "production"
+                        ],
+                        "type": "string",
+                        "description": "Release alias",
+                        "name": "alias",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.CompatibilityRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.CompatibilityResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/promote": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Promote a version to an alias",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "staging",
+                            "preview",
+                            "production"
+                        ],
+                        "type": "string",
+                        "description": "Release alias",
+                        "name": "alias",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ReleaseRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ReleaseAudit"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Only SchemaIncompatible includes compatibility details",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.CompatibilityErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/rollback": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Roll an alias back to a version",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "staging",
+                            "preview",
+                            "production"
+                        ],
+                        "type": "string",
+                        "description": "Release alias",
+                        "name": "alias",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.RollbackRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ReleaseAudit"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Only SchemaIncompatible includes compatibility details",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.CompatibilityErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/archive": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Archive an asset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.AssetResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/audits": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "List the release audit history",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Page size",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor from a previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "staging",
+                            "preview",
+                            "production"
+                        ],
+                        "type": "string",
+                        "description": "Release alias",
+                        "name": "alias",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ListAuditsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/audits/{auditID}/resolve": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Manually resolve an unknown release outcome",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Release audit ID",
+                        "name": "auditID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ResolveAuditRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ReleaseAudit"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/dependents": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Find prompt versions that use a snippet",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.DependentsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "List drafts of an asset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Page size, capped at 20 by the service",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor from a previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ListDraftsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Create a draft",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.CreateDraftRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.DraftResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts/{draftID}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Get a draft and its source",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Draft ID",
+                        "name": "draftID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.DraftResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Replace a draft if its revision matches",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Draft ID",
+                        "name": "draftID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.UpdateDraftRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.DraftResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Delete a draft if its revision matches",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Draft ID",
+                        "name": "draftID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "minimum": 1,
+                        "type": "integer",
+                        "description": "Expected draft revision",
+                        "name": "expectedRevision",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Draft deleted"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/render": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Render a draft or published prompt for debugging",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.RenderRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.RenderResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/resolve": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Resolve a published prompt from query parameters",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "staging",
+                            "preview",
+                            "production"
+                        ],
+                        "type": "string",
+                        "description": "One of alias or version is required",
+                        "name": "alias",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 1,
+                        "type": "integer",
+                        "description": "One of version or alias is required",
+                        "name": "version",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ProjectVersion"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Resolve a published prompt by version number or alias",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.VersionSelector"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ProjectVersion"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/versions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "List published versions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Page size",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor from a previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ListVersionsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Publish an immutable version",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.PublishVersionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.PublishVersionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/versions/{number}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Get a published version",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Forge tenant ID",
+                        "name": "tid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Forge project ID",
+                        "name": "pid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt Studio asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "minimum": 1,
+                        "type": "integer",
+                        "description": "Positive version number",
+                        "name": "number",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ProjectVersion"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "definitions": {
+        "apierr.Error": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Code 错误码",
+                    "type": "string"
+                },
+                "message": {
+                    "description": "Message 详细错误信息",
+                    "type": "string"
+                },
+                "requestId": {
+                    "description": "RequestID 请求id，接收到请求的时候由中间件自动注入",
+                    "type": "string"
+                },
+                "statusCode": {
+                    "description": "StatusCode 状态码，推荐6位数字",
+                    "type": "integer"
+                }
+            }
+        },
+        "promptspec.ChatMessageTemplate": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Name identifies a placeholder and must be unique within the prompt.",
+                    "type": "string"
+                },
+                "required": {
+                    "description": "Required specifies whether the caller must supply placeholder messages.",
+                    "type": "boolean"
+                },
+                "role": {
+                    "description": "Role is a message role or RolePlaceholder.",
+                    "type": "string"
+                },
+                "template": {
+                    "description": "Template is the message text in TemplateSyntax.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptspec.PromptBody": {
+            "type": "object",
+            "properties": {
+                "messages": {
+                    "description": "Messages is the ordered source message list for a chat prompt.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptspec.ChatMessageTemplate"
+                    }
+                },
+                "template": {
+                    "description": "Template is the nonblank source for a text prompt.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptspec.PromptSourcePayload": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "description": "Body contains the source templates before snippet expansion.",
+                    "$ref": "#/definitions/promptspec.PromptBody"
+                },
+                "outputSchema": {
+                    "description": "OutputSchema optionally describes structured output for a chat prompt.",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "promptType": {
+                    "description": "PromptType selects the text or chat body shape.",
+                    "type": "string"
+                },
+                "recommendedModel": {
+                    "description": "RecommendedModel carries optional model recommendations in the published payload.",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "schemaVersion": {
+                    "description": "SchemaVersion must equal PromptSchemaVersion.",
+                    "type": "string"
+                },
+                "snippets": {
+                    "description": "Snippets maps local template aliases to pinned snippet versions.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/promptspec.SnippetRef"
+                    }
+                },
+                "templateSyntax": {
+                    "description": "TemplateSyntax must equal the package constant TemplateSyntax.",
+                    "type": "string"
+                },
+                "variablesSchema": {
+                    "description": "VariablesSchema declares template variables and their constraints and defaults.",
+                    "type": "object",
+                    "additionalProperties": {}
+                }
+            }
+        },
+        "promptspec.PromptVersionPayload": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "description": "Body contains the source templates before snippet expansion.",
+                    "$ref": "#/definitions/promptspec.PromptBody"
+                },
+                "commitMessage": {
+                    "description": "CommitMessage records the publication message.",
+                    "type": "string"
+                },
+                "compiledMessages": {
+                    "description": "CompiledMessages lists expanded chat templates and their placeholders in order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptspec.ChatMessageTemplate"
+                    }
+                },
+                "compiledTemplate": {
+                    "description": "CompiledTemplate is the expanded text template for a text prompt.",
+                    "type": "string"
+                },
+                "contentDigest": {
+                    "description": "ContentDigest is the PromptContentDigest of the compiled version.",
+                    "type": "string"
+                },
+                "outputSchema": {
+                    "description": "OutputSchema optionally describes structured output for a chat prompt.",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "promptType": {
+                    "description": "PromptType selects the text or chat body shape.",
+                    "type": "string"
+                },
+                "recommendedModel": {
+                    "description": "RecommendedModel carries optional model recommendations in the published payload.",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "schemaVersion": {
+                    "description": "SchemaVersion must equal PromptSchemaVersion.",
+                    "type": "string"
+                },
+                "snippets": {
+                    "description": "Snippets maps local template aliases to pinned snippet versions.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/promptspec.SnippetRef"
+                    }
+                },
+                "templateSyntax": {
+                    "description": "TemplateSyntax must equal the package constant TemplateSyntax.",
+                    "type": "string"
+                },
+                "variablesSchema": {
+                    "description": "VariablesSchema declares template variables and their constraints and defaults.",
+                    "type": "object",
+                    "additionalProperties": {}
+                }
+            }
+        },
+        "promptspec.RenderManifest": {
+            "type": "object",
+            "properties": {
+                "snippetURIs": {
+                    "description": "SnippetURIs lists the pinned snippet URIs ordered by local alias.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "variablesDigest": {
+                    "description": "VariablesDigest hashes the combined defaults and runtime variables.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptspec.RenderedMessage": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "description": "Content is the rendered or caller-supplied message text.",
+                    "type": "string"
+                },
+                "role": {
+                    "description": "Role is RoleSystem, RoleUser, or RoleAssistant.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptspec.SnippetRef": {
+            "type": "object",
+            "properties": {
+                "artifactURI": {
+                    "description": "ArtifactURI locates the immutable prompt-snippet version.",
+                    "type": "string"
+                },
+                "contentDigest": {
+                    "description": "ContentDigest is the expected SnippetContentDigest of that version.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptspec.SnippetSourcePayload": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "description": "Category is a nonempty UTF-8 category.",
+                    "type": "string"
+                },
+                "content": {
+                    "description": "Content is the snippet text. It can contain escapes for literal template markers.",
+                    "type": "string"
+                },
+                "schemaVersion": {
+                    "description": "SchemaVersion must equal SnippetSchemaVersion.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptspec.SnippetVersionPayload": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "description": "Category is a nonempty UTF-8 category.",
+                    "type": "string"
+                },
+                "commitMessage": {
+                    "description": "CommitMessage records the publication message.",
+                    "type": "string"
+                },
+                "content": {
+                    "description": "Content is the snippet text. It can contain escapes for literal template markers.",
+                    "type": "string"
+                },
+                "contentDigest": {
+                    "description": "ContentDigest is the SnippetContentDigest of the version.",
+                    "type": "string"
+                },
+                "schemaVersion": {
+                    "description": "SchemaVersion must equal SnippetSchemaVersion.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.Alias": {
+            "type": "object",
+            "properties": {
+                "alias": {
+                    "description": "Alias identifies the staging, preview or production environment.",
+                    "type": "string"
+                },
+                "revision": {
+                    "description": "Revision is the alias revision; zero indicates that it has never been set.",
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "description": "UpdatedAt records when Prompt Studio last confirmed a release to this alias.",
+                    "type": "string"
+                },
+                "versionID": {
+                    "description": "VersionID is the current immutable version ID, if the alias is set.",
+                    "type": "string"
+                },
+                "versionNumber": {
+                    "description": "VersionNumber is the active published sequence number, if the alias is set.",
+                    "type": "integer"
+                },
+                "versionURI": {
+                    "description": "VersionURI locates the current immutable version, if the alias is set.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.AssetResponse": {
+            "type": "object",
+            "properties": {
+                "archivedAt": {
+                    "description": "ArchivedAt records when the upstream asset was archived.",
+                    "type": "string"
+                },
+                "artifactID": {
+                    "description": "ArtifactID is the associated Artifact Store ID.",
+                    "type": "string"
+                },
+                "artifactURI": {
+                    "description": "ArtifactURI locates the upstream asset in Artifact Store.",
+                    "type": "string"
+                },
+                "createdAt": {
+                    "description": "CreatedAt records when the record was created.",
+                    "type": "string"
+                },
+                "description": {
+                    "description": "Description describes how the asset is used.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID is the unique identifier of this record.",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind identifies a prompt or snippet.",
+                    "type": "string"
+                },
+                "labels": {
+                    "description": "Labels contains caller-defined metadata.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "latestVersion": {
+                    "description": "LatestVersion is the latest published version recorded locally; zero indicates no published version.",
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "Name is the human-readable asset name.",
+                    "type": "string"
+                },
+                "prodRequireAdmin": {
+                    "description": "ProdRequireAdmin requires project manage access for production releases.",
+                    "type": "boolean"
+                },
+                "prodRequireEval": {
+                    "description": "ProdRequireEval records whether production releases require a successful evaluation.",
+                    "type": "boolean"
+                },
+                "projectID": {
+                    "description": "ProjectID is the Forge project ID.",
+                    "type": "string"
+                },
+                "promptType": {
+                    "description": "PromptType is text or chat for prompt assets.",
+                    "type": "string"
+                },
+                "tenantID": {
+                    "description": "TenantID is the Forge tenant ID.",
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "description": "UpdatedAt records the last update time.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.CompatibilityDetails": {
+            "type": "object",
+            "properties": {
+                "breakingChanges": {
+                    "description": "BreakingChanges contains schema changes that break the current contract.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.CompatibilityIssue"
+                    }
+                },
+                "warnings": {
+                    "description": "Warnings contains the other schema changes callers may want to review.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.CompatibilityIssue"
+                    }
+                }
+            }
+        },
+        "promptv1.CompatibilityErrorResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Code 错误码",
+                    "type": "string"
+                },
+                "details": {
+                    "description": "Details contains the compatibility diagnostics.",
+                    "$ref": "#/definitions/promptv1.CompatibilityDetails"
+                },
+                "message": {
+                    "description": "Message 详细错误信息",
+                    "type": "string"
+                },
+                "requestId": {
+                    "description": "RequestID 请求id，接收到请求的时候由中间件自动注入",
+                    "type": "string"
+                },
+                "statusCode": {
+                    "description": "StatusCode 状态码，推荐6位数字",
+                    "type": "integer"
+                }
+            }
+        },
+        "promptv1.CompatibilityIssue": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Code is the machine-readable compatibility diagnostic.",
+                    "type": "string"
+                },
+                "field": {
+                    "description": "Field is the dotted path to the changed field.",
+                    "type": "string"
+                },
+                "message": {
+                    "description": "Message describes the diagnostic in human-readable terms.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.CompatibilityRequest": {
+            "type": "object",
+            "required": [
+                "targetVersion"
+            ],
+            "properties": {
+                "targetVersion": {
+                    "description": "TargetVersion is the published version number to check.",
+                    "type": "integer",
+                    "minimum": 1
+                }
+            }
+        },
+        "promptv1.CompatibilityResponse": {
+            "type": "object",
+            "properties": {
+                "breakingChanges": {
+                    "description": "BreakingChanges lists changes that break the current contract.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.CompatibilityIssue"
+                    }
+                },
+                "compatible": {
+                    "description": "Compatible reports whether the target preserves the current contract.",
+                    "type": "boolean"
+                },
+                "currentVersion": {
+                    "description": "CurrentVersion is the alias target at the time of the check, if one exists.",
+                    "type": "integer"
+                },
+                "targetVersion": {
+                    "description": "TargetVersion is the candidate published version.",
+                    "type": "integer"
+                },
+                "warnings": {
+                    "description": "Warnings lists other changes callers may want to review.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.CompatibilityIssue"
+                    }
+                }
+            }
+        },
+        "promptv1.CreateAssetRequest": {
+            "type": "object",
+            "required": [
+                "kind",
+                "name"
+            ],
+            "properties": {
+                "description": {
+                    "description": "Description describes how the asset is used.",
+                    "type": "string",
+                    "maxLength": 1024
+                },
+                "kind": {
+                    "description": "Kind is prompt or snippet.",
+                    "type": "string",
+                    "enum": [
+                        "prompt",
+                        "snippet"
+                    ]
+                },
+                "labels": {
+                    "description": "Labels are caller-defined metadata.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "description": "Name is unique by kind in the project, case-insensitively.",
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "prodRequireAdmin": {
+                    "description": "ProdRequireAdmin requires project manage access for production releases.",
+                    "type": "boolean"
+                },
+                "promptType": {
+                    "description": "PromptType is text or chat for prompts and must be omitted for snippets.",
+                    "type": "string",
+                    "enum": [
+                        "text",
+                        "chat"
+                    ]
+                }
+            }
+        },
+        "promptv1.CreateDraftRequest": {
+            "type": "object",
+            "properties": {
+                "promptSource": {
+                    "description": "PromptSource contains editable source for a prompt.",
+                    "$ref": "#/definitions/promptspec.PromptSourcePayload"
+                },
+                "snippetSource": {
+                    "description": "SnippetSource contains editable source for a snippet.",
+                    "$ref": "#/definitions/promptspec.SnippetSourcePayload"
+                },
+                "sourceVersionNumber": {
+                    "description": "SourceVersionNumber copies the source from a published version of this asset.",
+                    "type": "integer",
+                    "minimum": 1
+                }
+            }
+        },
+        "promptv1.Dependent": {
+            "type": "object",
+            "properties": {
+                "aliases": {
+                    "description": "Aliases lists release aliases that point to the referencing prompt version.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "projectID": {
+                    "description": "ProjectID is the Forge project ID.",
+                    "type": "string"
+                },
+                "promptAssetID": {
+                    "description": "PromptAssetID is the Prompt Studio ID of the referencing prompt.",
+                    "type": "string"
+                },
+                "promptName": {
+                    "description": "PromptName is the name of the referencing prompt.",
+                    "type": "string"
+                },
+                "promptVersion": {
+                    "description": "PromptVersion is the published sequence number of the referencing prompt.",
+                    "type": "integer"
+                },
+                "snippetAlias": {
+                    "description": "SnippetAlias is the name used for the snippet within the prompt.",
+                    "type": "string"
+                },
+                "snippetVersionURI": {
+                    "description": "SnippetVersionURI identifies the immutable snippet version used at publication.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.DependentsResponse": {
+            "type": "object",
+            "properties": {
+                "activeItems": {
+                    "description": "ActiveItems contains references from versions targeted by at least one alias.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.Dependent"
+                    }
+                },
+                "historicalItems": {
+                    "description": "HistoricalItems contains references from other published versions.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.Dependent"
+                    }
+                }
+            }
+        },
+        "promptv1.DraftResponse": {
+            "type": "object",
+            "properties": {
+                "assetID": {
+                    "description": "AssetID is the Prompt Studio asset ID.",
+                    "type": "string"
+                },
+                "createdBy": {
+                    "description": "CreatedBy identifies the actor who first created the draft.",
+                    "type": "string"
+                },
+                "draftID": {
+                    "description": "DraftID is the upstream draft identifier.",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind identifies a prompt or snippet.",
+                    "type": "string"
+                },
+                "promptSource": {
+                    "description": "PromptSource contains editable source for a prompt.",
+                    "$ref": "#/definitions/promptspec.PromptSourcePayload"
+                },
+                "revision": {
+                    "description": "Revision is the revision used for optimistic concurrency.",
+                    "type": "integer"
+                },
+                "snippetSource": {
+                    "description": "SnippetSource contains editable source for a snippet.",
+                    "$ref": "#/definitions/promptspec.SnippetSourcePayload"
+                },
+                "updatedAt": {
+                    "description": "UpdatedAt records when the current draft revision was written.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.DraftSummary": {
+            "type": "object",
+            "properties": {
+                "createdBy": {
+                    "description": "CreatedBy identifies the actor who first created the draft.",
+                    "type": "string"
+                },
+                "draftID": {
+                    "description": "DraftID is the upstream draft identifier.",
+                    "type": "string"
+                },
+                "revision": {
+                    "description": "Revision is the revision used for optimistic concurrency.",
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "description": "UpdatedAt records when the current draft revision was written.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.ListAliasesResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "description": "Items contains staging, preview and production, in that order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.Alias"
+                    }
+                }
+            }
+        },
+        "promptv1.ListAssetsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "description": "Items contains the records on this page.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.AssetResponse"
+                    }
+                },
+                "nextCursor": {
+                    "description": "NextCursor continues the list when there are more records.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.ListAuditsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "description": "Items contains the records on this page.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.ReleaseAudit"
+                    }
+                },
+                "nextCursor": {
+                    "description": "NextCursor continues the list when there are more records.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.ListDraftsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "description": "Items contains the records on this page.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.DraftSummary"
+                    }
+                },
+                "nextCursor": {
+                    "description": "NextCursor continues the list when there are more records.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.ListVersionsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "description": "Items contains the records on this page.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.VersionSummary"
+                    }
+                },
+                "nextCursor": {
+                    "description": "NextCursor continues the list when there are more records.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.ProjectVersion": {
+            "type": "object",
+            "properties": {
+                "assetID": {
+                    "description": "AssetID is the Prompt Studio asset ID.",
+                    "type": "string"
+                },
+                "createdBy": {
+                    "description": "CreatedBy identifies the actor who published the version.",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind identifies a prompt or snippet.",
+                    "type": "string"
+                },
+                "number": {
+                    "description": "Number is the positive sequence number assigned at publication.",
+                    "type": "integer"
+                },
+                "promptPayload": {
+                    "description": "PromptPayload contains the compiled prompt when the asset kind is prompt.",
+                    "$ref": "#/definitions/promptspec.PromptVersionPayload"
+                },
+                "publishedAt": {
+                    "description": "PublishedAt records when the immutable version was published.",
+                    "type": "string"
+                },
+                "snippetPayload": {
+                    "description": "SnippetPayload contains the compiled snippet when the asset kind is snippet.",
+                    "$ref": "#/definitions/promptspec.SnippetVersionPayload"
+                },
+                "versionID": {
+                    "description": "VersionID is the immutable version ID in Artifact Store.",
+                    "type": "string"
+                },
+                "versionURI": {
+                    "description": "VersionURI locates the immutable version in Artifact Store.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.PublishVersionRequest": {
+            "type": "object",
+            "properties": {
+                "commitMessage": {
+                    "description": "CommitMessage is the optional description of the published change.",
+                    "type": "string",
+                    "maxLength": 512
+                },
+                "deleteDraftAfterPublish": {
+                    "description": "DeleteDraftAfterPublish requests cleanup of the published draft revision. The HTTP default is true.",
+                    "type": "boolean",
+                    "default": true
+                },
+                "draftID": {
+                    "description": "DraftID is the upstream draft identifier.",
+                    "type": "string"
+                },
+                "expectedDraftRevision": {
+                    "description": "ExpectedDraftRevision selects the exact draft revision to publish.",
+                    "type": "integer"
+                },
+                "promptSource": {
+                    "description": "PromptSource contains editable source for a prompt.",
+                    "$ref": "#/definitions/promptspec.PromptSourcePayload"
+                },
+                "snippetSource": {
+                    "description": "SnippetSource contains editable source for a snippet.",
+                    "$ref": "#/definitions/promptspec.SnippetSourcePayload"
+                }
+            }
+        },
+        "promptv1.PublishVersionResponse": {
+            "type": "object",
+            "properties": {
+                "draftRetained": {
+                    "description": "DraftRetained reports whether the source draft was kept after publication.",
+                    "type": "boolean"
+                },
+                "draftRetainedReason": {
+                    "description": "DraftRetainedReason describes why the published draft remains available.",
+                    "type": "string"
+                },
+                "version": {
+                    "$ref": "#/definitions/promptv1.ProjectVersion"
+                }
+            }
+        },
+        "promptv1.ReleaseAudit": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "Action is promote or rollback.",
+                    "type": "string"
+                },
+                "actorID": {
+                    "description": "ActorID identifies the verified actor who requested the transition.",
+                    "type": "string"
+                },
+                "alias": {
+                    "description": "Alias identifies the staging, preview or production environment.",
+                    "type": "string"
+                },
+                "assetID": {
+                    "description": "AssetID is the Prompt Studio asset ID.",
+                    "type": "string"
+                },
+                "createdAt": {
+                    "description": "CreatedAt records when the record was created.",
+                    "type": "string"
+                },
+                "force": {
+                    "description": "Force records a request to bypass the production compatibility check.",
+                    "type": "boolean"
+                },
+                "fromAliasRevision": {
+                    "description": "FromAliasRevision is the alias revision read before the transition.",
+                    "type": "integer"
+                },
+                "fromVersion": {
+                    "description": "FromVersion is the previous target version, if one existed.",
+                    "type": "integer"
+                },
+                "id": {
+                    "description": "ID is the unique identifier of this record.",
+                    "type": "string"
+                },
+                "leaseUntil": {
+                    "description": "LeaseUntil is the deadline for a pending transition before reconciliation can inspect it.",
+                    "type": "string"
+                },
+                "projectID": {
+                    "description": "ProjectID is the Forge project ID.",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "Reason records the justification supplied for the change.",
+                    "type": "string"
+                },
+                "requestKey": {
+                    "description": "RequestKey is the scoped idempotency key for this transition.",
+                    "type": "string"
+                },
+                "resolutionReason": {
+                    "description": "ResolutionReason records the explanation for manual closure.",
+                    "type": "string"
+                },
+                "resolvedAt": {
+                    "description": "ResolvedAt records when the audit reached a terminal state.",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is pending, succeeded, failed or unknown.",
+                    "type": "string"
+                },
+                "tenantID": {
+                    "description": "TenantID is the Forge tenant ID.",
+                    "type": "string"
+                },
+                "toAliasRevision": {
+                    "description": "ToAliasRevision is the confirmed revision of the changed alias when known.",
+                    "type": "integer"
+                },
+                "toVersion": {
+                    "description": "ToVersion is the target version requested by the transition.",
+                    "type": "integer"
+                }
+            }
+        },
+        "promptv1.ReleaseRequest": {
+            "type": "object",
+            "required": [
+                "targetVersion"
+            ],
+            "properties": {
+                "force": {
+                    "description": "Force bypasses the production compatibility check. When true, Reason is required.",
+                    "type": "boolean"
+                },
+                "reason": {
+                    "description": "Reason records the justification supplied for the change.",
+                    "type": "string",
+                    "maxLength": 512
+                },
+                "targetVersion": {
+                    "description": "TargetVersion is the candidate published version.",
+                    "type": "integer",
+                    "minimum": 1
+                }
+            }
+        },
+        "promptv1.RenderRequest": {
+            "type": "object",
+            "properties": {
+                "alias": {
+                    "description": "Alias selects staging, preview or production. Omit when versionNumber is supplied.",
+                    "type": "string"
+                },
+                "draftID": {
+                    "description": "DraftID selects an editable draft to compile and render.",
+                    "type": "string"
+                },
+                "placeholders": {
+                    "description": "Placeholders provides message sequences for chat placeholders.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/definitions/promptspec.RenderedMessage"
+                        }
+                    }
+                },
+                "variables": {
+                    "description": "Variables provides values for template variables.",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "versionNumber": {
+                    "description": "VersionNumber selects an immutable version. Omit when alias is supplied.",
+                    "type": "integer"
+                }
+            }
+        },
+        "promptv1.RenderResponse": {
+            "type": "object",
+            "properties": {
+                "manifest": {
+                    "description": "Manifest records the inputs and dependencies used for rendering.",
+                    "$ref": "#/definitions/promptspec.RenderManifest"
+                },
+                "messages": {
+                    "description": "Messages contains the rendered messages for a chat prompt.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptspec.RenderedMessage"
+                    }
+                },
+                "outputSchema": {
+                    "description": "OutputSchema describes the expected shape of a chat result, when configured.",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "promptType": {
+                    "description": "PromptType is text or chat for prompt assets.",
+                    "type": "string"
+                },
+                "systemPrompt": {
+                    "description": "SystemPrompt contains the rendered text for a text prompt.",
+                    "type": "string"
+                },
+                "variablesDigest": {
+                    "description": "VariablesDigest identifies the input variables used for rendering.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.ResolveAuditRequest": {
+            "type": "object",
+            "required": [
+                "reason",
+                "resolvedStatus"
+            ],
+            "properties": {
+                "reason": {
+                    "description": "Reason records how the operator determined the outcome.",
+                    "type": "string",
+                    "maxLength": 512
+                },
+                "resolvedStatus": {
+                    "description": "Status is the verified terminal status, succeeded or failed.",
+                    "type": "string",
+                    "enum": [
+                        "succeeded",
+                        "failed"
+                    ]
+                },
+                "toAliasRevision": {
+                    "description": "ToAliasRevision is the observed alias revision, if known.",
+                    "type": "integer",
+                    "minimum": 0
+                }
+            }
+        },
+        "promptv1.RollbackRequest": {
+            "type": "object",
+            "required": [
+                "reason",
+                "targetVersion"
+            ],
+            "properties": {
+                "force": {
+                    "description": "Force bypasses the production compatibility check.",
+                    "type": "boolean"
+                },
+                "reason": {
+                    "description": "Reason is the nonblank justification for the rollback.",
+                    "type": "string",
+                    "maxLength": 512
+                },
+                "targetVersion": {
+                    "description": "TargetVersion is the published version to restore.",
+                    "type": "integer",
+                    "minimum": 1
+                }
+            }
+        },
+        "promptv1.UpdateAssetRequest": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "description": "Description replaces the current description.",
+                    "type": "string",
+                    "maxLength": 1024
+                },
+                "labels": {
+                    "description": "Labels replace the current labels.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "description": "Name replaces the current name.",
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "prodRequireAdmin": {
+                    "description": "ProdRequireAdmin changes the production release permission requirement.",
+                    "type": "boolean"
+                },
+                "prodRequireEval": {
+                    "description": "ProdRequireEval can be disabled. Enabling it is unavailable in M1.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "promptv1.UpdateDraftRequest": {
+            "type": "object",
+            "required": [
+                "expectedRevision"
+            ],
+            "properties": {
+                "expectedRevision": {
+                    "description": "ExpectedRevision is the revision the caller is editing.",
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "promptSource": {
+                    "description": "PromptSource contains editable source for a prompt.",
+                    "$ref": "#/definitions/promptspec.PromptSourcePayload"
+                },
+                "snippetSource": {
+                    "description": "SnippetSource contains editable source for a snippet.",
+                    "$ref": "#/definitions/promptspec.SnippetSourcePayload"
+                }
+            }
+        },
+        "promptv1.ValidationDetails": {
+            "type": "object",
+            "properties": {
+                "field": {
+                    "description": "Field is the dotted JSON field path.",
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.ValidationErrorResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Code 错误码",
+                    "type": "string"
+                },
+                "details": {
+                    "description": "Details identifies the invalid field when the validator supplies a path.",
+                    "$ref": "#/definitions/promptv1.ValidationDetails"
+                },
+                "message": {
+                    "description": "Message 详细错误信息",
+                    "type": "string"
+                },
+                "requestId": {
+                    "description": "RequestID 请求id，接收到请求的时候由中间件自动注入",
+                    "type": "string"
+                },
+                "statusCode": {
+                    "description": "StatusCode 状态码，推荐6位数字",
+                    "type": "integer"
+                }
+            }
+        },
+        "promptv1.VersionSelector": {
+            "type": "object",
+            "properties": {
+                "alias": {
+                    "description": "Alias selects staging, preview or production. Omit when versionNumber is supplied.",
+                    "type": "string"
+                },
+                "versionNumber": {
+                    "description": "VersionNumber selects an immutable version. Omit when alias is supplied.",
+                    "type": "integer"
+                }
+            }
+        },
+        "promptv1.VersionSummary": {
+            "type": "object",
+            "properties": {
+                "commitMessage": {
+                    "description": "CommitMessage is the optional description of the published change.",
+                    "type": "string"
+                },
+                "createdBy": {
+                    "description": "CreatedBy identifies the actor who published the version.",
+                    "type": "string"
+                },
+                "number": {
+                    "description": "Number is the positive sequence number assigned at publication.",
+                    "type": "integer"
+                },
+                "publishedAt": {
+                    "description": "PublishedAt records when the immutable version was published.",
+                    "type": "string"
+                },
+                "versionID": {
+                    "description": "VersionID is the immutable version ID in Artifact Store.",
+                    "type": "string"
+                },
+                "versionURI": {
+                    "description": "VersionURI locates the immutable version in Artifact Store.",
+                    "type": "string"
+                }
+            }
+        }
+    },
+    "securityDefinitions": {
+        "BearerAuth": {
+            "description": "Bearer token accepted by Forge Tenant.",
+            "type": "apiKey",
+            "name": "Authorization",
+            "in": "header"
+        }
+    }
+}

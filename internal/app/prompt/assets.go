@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -20,38 +19,17 @@ import (
 
 	"github.com/FlyTOmeLight/artifact-go/sdk/go/artifactv1"
 	"github.com/FlyTOmeLight/prompt-studio/pkg/promptspec"
+	serrors "github.com/FlyTOmeLight/server-go/errors"
+	"github.com/FlyTOmeLight/server-go/logger"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	"github.com/FlyTOmeLight/prompt-studio/internal/table"
+	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
 var assetName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
-
-type assetResponse struct {
-	ID               uuid.UUID         `json:"id"`
-	TenantID         string            `json:"tenantID"`
-	ProjectID        *string           `json:"projectID"`
-	Kind             string            `json:"kind"`
-	PromptType       *string           `json:"promptType"`
-	Name             string            `json:"name"`
-	Description      string            `json:"description"`
-	ArtifactID       string            `json:"artifactID"`
-	ArtifactURI      string            `json:"artifactURI"`
-	LatestVersion    int64             `json:"latestVersion"`
-	ProdRequireAdmin bool              `json:"prodRequireAdmin"`
-	ProdRequireEval  bool              `json:"prodRequireEval"`
-	Labels           map[string]string `json:"labels"`
-	ArchivedAt       *time.Time        `json:"archivedAt"`
-	CreatedAt        time.Time         `json:"createdAt"`
-	UpdatedAt        time.Time         `json:"updatedAt"`
-}
-
-type listResponse[T any] struct {
-	Items      []T    `json:"items"`
-	NextCursor string `json:"nextCursor,omitempty"`
-}
 
 func artifactType(kind string) string {
 	if kind == kindSnippet {
@@ -65,8 +43,8 @@ func artifactURI(a *table.PromptAsset) string {
 		"/artifacts/" + artifactType(a.Kind) + "/" + url.PathEscape(a.ArtifactID)
 }
 
-func assetView(a *table.PromptAsset) assetResponse {
-	return assetResponse{
+func assetView(a *table.PromptAsset) *promptv1.AssetResponse {
+	return &promptv1.AssetResponse{
 		ID:               a.ID,
 		TenantID:         a.TenantID,
 		ProjectID:        a.ProjectID,
@@ -95,7 +73,7 @@ func digest(value any) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func (s *Controller) assetScope(r *request) *gorm.DB {
+func (s *Service) assetScope(r *request) *gorm.DB {
 	return s.db.WithContext(r.ctx).Model(&table.PromptAsset{}).
 		Where("tenant_id = ? AND project_id = ?", r.identity.TenantID, r.identity.ProjectID)
 }
@@ -108,18 +86,7 @@ func assetDBError(err error) error {
 	return err
 }
 
-func (s *Controller) createAsset(r *request) (any, error) {
-	var input struct {
-		Kind             string            `json:"kind"`
-		PromptType       json.RawMessage   `json:"promptType"`
-		Name             string            `json:"name"`
-		Description      string            `json:"description"`
-		ProdRequireAdmin bool              `json:"prodRequireAdmin"`
-		Labels           map[string]string `json:"labels"`
-	}
-	if err := readJSON(r, &input); err != nil {
-		return nil, err
-	}
+func (s *Service) createAsset(r *request, input promptv1.CreateAssetRequest) (*promptv1.AssetResponse, error) {
 	if !assetName.MatchString(input.Name) || utf8.RuneCountInString(input.Description) > 1024 {
 		return nil, invalid("Invalid asset name or description")
 	}
@@ -142,7 +109,11 @@ func (s *Controller) createAsset(r *request) (any, error) {
 		input.Labels = map[string]string{}
 	}
 	key := r.key()
-	fingerprint, err := digest(input)
+	// The wire DTO omits promptType for snippets. Their historical digest included null.
+	fingerprint, err := digest(struct {
+		promptv1.CreateAssetRequest
+		PromptType json.RawMessage `json:"promptType"`
+	}{CreateAssetRequest: input, PromptType: input.PromptType})
 	if err != nil {
 		return nil, err
 	}
@@ -211,24 +182,22 @@ func (s *Controller) createAsset(r *request) (any, error) {
 		return tx.Create(&row).Error
 	})
 	if err != nil {
-		api, ok := assetDBError(err).(*apiError)
+		api, ok := assetDBError(err).(*serrors.Error)
 		if !ok {
 			return nil, err
 		}
-		if api.code == "ResourceAlreadyExists" && remote.State == artifactv1.ArtifactActive {
+		if api.Code == "ResourceAlreadyExists" && remote.State == artifactv1.ArtifactActive {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), 5*time.Second)
 			defer cancel()
 			_, cleanupErr := s.artifact.ArchiveArtifact(ctx, r.identity, &artifactv1.ArchiveArtifactRequest{
 				ArtifactPath: artifactv1.ArtifactPath{ArtifactID: remote.ID},
 			})
 			if cleanupErr != nil {
-				slog.ErrorContext(
+				logger.Errorf(
 					ctx,
-					"Failed to archive unregistered artifact after asset name conflict",
-					"artifactID",
+					"Archive unregistered artifact %s after asset name conflict: %v",
 					remote.ID,
-					"error",
-					cleanupErr,
+					artifactError(cleanupErr),
 				)
 			}
 		}
@@ -276,32 +245,31 @@ func lockName(tx *gorm.DB, r *request, kind, name string) error {
 	return tx.Exec("SELECT pg_advisory_xact_lock(?)", int64(key)).Error
 }
 
-func (s *Controller) listAssets(r *request) (any, error) {
-	p, err := page(r)
-	if err != nil {
-		return nil, err
-	}
+func (s *Service) listAssets(r *request, input promptv1.ListAssetsRequest) (*promptv1.ListAssetsResponse, error) {
+	p := input.PageQuery
 	db := s.assetScope(r)
-	if kind, ok := r.http.GetQuery("kind"); ok {
+	if input.Kind != nil {
+		kind := *input.Kind
 		if kind != kindPrompt && kind != kindSnippet {
 			return nil, invalid("Invalid kind")
 		}
 		db = db.Where("kind = ?", kind)
 	}
-	if typ, ok := r.http.GetQuery("promptType"); ok {
+	if input.PromptType != nil {
+		typ := *input.PromptType
 		if typ != "text" && typ != "chat" {
 			return nil, invalid("Invalid promptType")
 		}
 		db = db.Where("prompt_type = ?", typ)
 	}
-	if q := r.http.Query("query"); q != "" {
+	if q := input.Query; q != "" {
 		if utf8.RuneCountInString(q) > 128 {
 			return nil, invalid("query exceeds 128 characters")
 		}
 		q = "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(q) + "%"
 		db = db.Where("(name ILIKE ? ESCAPE '!' OR description ILIKE ? ESCAPE '!')", q, q)
 	}
-	switch r.http.Query("includeArchived") {
+	switch input.IncludeArchived {
 	case "", "false":
 		db = db.Where("archived_at IS NULL")
 	case "true":
@@ -319,30 +287,22 @@ func (s *Controller) listAssets(r *request) (any, error) {
 	if err := db.Order("id ASC").Limit(p.Limit + 1).Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := listResponse[assetResponse]{Items: make([]assetResponse, 0, len(rows))}
+	out := promptv1.ListAssetsResponse{Items: make([]promptv1.AssetResponse, 0, len(rows))}
 	if len(rows) > p.Limit {
 		rows = rows[:p.Limit]
 		out.NextCursor = rows[len(rows)-1].ID.String()
 	}
 	for i := range rows {
-		out.Items = append(out.Items, assetView(&rows[i]))
+		out.Items = append(out.Items, *assetView(&rows[i]))
 	}
-	return out, nil
+	return &out, nil
 }
 
-func (s *Controller) getAsset(r *request) (any, error) { return assetView(r.asset), nil }
+func (s *Service) getAsset(r *request) (*promptv1.AssetResponse, error) {
+	return assetView(r.asset), nil
+}
 
-func (s *Controller) updateAsset(r *request) (any, error) {
-	var input struct {
-		Name             *string            `json:"name"`
-		Description      *string            `json:"description"`
-		Labels           *map[string]string `json:"labels"`
-		ProdRequireAdmin *bool              `json:"prodRequireAdmin"`
-		ProdRequireEval  *bool              `json:"prodRequireEval"`
-	}
-	if err := readJSON(r, &input); err != nil {
-		return nil, err
-	}
+func (s *Service) updateAsset(r *request, input promptv1.UpdateAssetRequest) (*promptv1.AssetResponse, error) {
 	if input.ProdRequireEval != nil && *input.ProdRequireEval {
 		return nil, failure(400, "FeatureNotEnabled", "Production evaluation requirement is unavailable in M1")
 	}
@@ -399,7 +359,7 @@ func archiveLockKeys(id uuid.UUID) (int32, int32) {
 	return int32(binary.BigEndian.Uint32(id[:4])), int32(binary.BigEndian.Uint32(id[4:8]))
 }
 
-func (s *Controller) archiveAsset(r *request) (any, error) {
+func (s *Service) archiveAsset(r *request) (*promptv1.AssetResponse, error) {
 	if r.asset.ArchivedAt != nil {
 		return assetView(r.asset), nil
 	}

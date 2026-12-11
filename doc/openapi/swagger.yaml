@@ -1,0 +1,2604 @@
+basePath: /
+definitions:
+  apierr.Error:
+    properties:
+      code:
+        description: Code 错误码
+        type: string
+      message:
+        description: Message 详细错误信息
+        type: string
+      requestId:
+        description: RequestID 请求id，接收到请求的时候由中间件自动注入
+        type: string
+      statusCode:
+        description: StatusCode 状态码，推荐6位数字
+        type: integer
+    type: object
+  promptspec.ChatMessageTemplate:
+    properties:
+      name:
+        description: Name identifies a placeholder and must be unique within the prompt.
+        type: string
+      required:
+        description: Required specifies whether the caller must supply placeholder
+          messages.
+        type: boolean
+      role:
+        description: Role is a message role or RolePlaceholder.
+        type: string
+      template:
+        description: Template is the message text in TemplateSyntax.
+        type: string
+    type: object
+  promptspec.PromptBody:
+    properties:
+      messages:
+        description: Messages is the ordered source message list for a chat prompt.
+        items:
+          $ref: '#/definitions/promptspec.ChatMessageTemplate'
+        type: array
+      template:
+        description: Template is the nonblank source for a text prompt.
+        type: string
+    type: object
+  promptspec.PromptSourcePayload:
+    properties:
+      body:
+        $ref: '#/definitions/promptspec.PromptBody'
+        description: Body contains the source templates before snippet expansion.
+      outputSchema:
+        additionalProperties: {}
+        description: OutputSchema optionally describes structured output for a chat
+          prompt.
+        type: object
+      promptType:
+        description: PromptType selects the text or chat body shape.
+        type: string
+      recommendedModel:
+        additionalProperties: {}
+        description: RecommendedModel carries optional model recommendations in the
+          published payload.
+        type: object
+      schemaVersion:
+        description: SchemaVersion must equal PromptSchemaVersion.
+        type: string
+      snippets:
+        additionalProperties:
+          $ref: '#/definitions/promptspec.SnippetRef'
+        description: Snippets maps local template aliases to pinned snippet versions.
+        type: object
+      templateSyntax:
+        description: TemplateSyntax must equal the package constant TemplateSyntax.
+        type: string
+      variablesSchema:
+        additionalProperties: {}
+        description: VariablesSchema declares template variables and their constraints
+          and defaults.
+        type: object
+    type: object
+  promptspec.PromptVersionPayload:
+    properties:
+      body:
+        $ref: '#/definitions/promptspec.PromptBody'
+        description: Body contains the source templates before snippet expansion.
+      commitMessage:
+        description: CommitMessage records the publication message.
+        type: string
+      compiledMessages:
+        description: CompiledMessages lists expanded chat templates and their placeholders
+          in order.
+        items:
+          $ref: '#/definitions/promptspec.ChatMessageTemplate'
+        type: array
+      compiledTemplate:
+        description: CompiledTemplate is the expanded text template for a text prompt.
+        type: string
+      contentDigest:
+        description: ContentDigest is the PromptContentDigest of the compiled version.
+        type: string
+      outputSchema:
+        additionalProperties: {}
+        description: OutputSchema optionally describes structured output for a chat
+          prompt.
+        type: object
+      promptType:
+        description: PromptType selects the text or chat body shape.
+        type: string
+      recommendedModel:
+        additionalProperties: {}
+        description: RecommendedModel carries optional model recommendations in the
+          published payload.
+        type: object
+      schemaVersion:
+        description: SchemaVersion must equal PromptSchemaVersion.
+        type: string
+      snippets:
+        additionalProperties:
+          $ref: '#/definitions/promptspec.SnippetRef'
+        description: Snippets maps local template aliases to pinned snippet versions.
+        type: object
+      templateSyntax:
+        description: TemplateSyntax must equal the package constant TemplateSyntax.
+        type: string
+      variablesSchema:
+        additionalProperties: {}
+        description: VariablesSchema declares template variables and their constraints
+          and defaults.
+        type: object
+    type: object
+  promptspec.RenderManifest:
+    properties:
+      snippetURIs:
+        description: SnippetURIs lists the pinned snippet URIs ordered by local alias.
+        items:
+          type: string
+        type: array
+      variablesDigest:
+        description: VariablesDigest hashes the combined defaults and runtime variables.
+        type: string
+    type: object
+  promptspec.RenderedMessage:
+    properties:
+      content:
+        description: Content is the rendered or caller-supplied message text.
+        type: string
+      role:
+        description: Role is RoleSystem, RoleUser, or RoleAssistant.
+        type: string
+    type: object
+  promptspec.SnippetRef:
+    properties:
+      artifactURI:
+        description: ArtifactURI locates the immutable prompt-snippet version.
+        type: string
+      contentDigest:
+        description: ContentDigest is the expected SnippetContentDigest of that version.
+        type: string
+    type: object
+  promptspec.SnippetSourcePayload:
+    properties:
+      category:
+        description: Category is a nonempty UTF-8 category.
+        type: string
+      content:
+        description: Content is the snippet text. It can contain escapes for literal
+          template markers.
+        type: string
+      schemaVersion:
+        description: SchemaVersion must equal SnippetSchemaVersion.
+        type: string
+    type: object
+  promptspec.SnippetVersionPayload:
+    properties:
+      category:
+        description: Category is a nonempty UTF-8 category.
+        type: string
+      commitMessage:
+        description: CommitMessage records the publication message.
+        type: string
+      content:
+        description: Content is the snippet text. It can contain escapes for literal
+          template markers.
+        type: string
+      contentDigest:
+        description: ContentDigest is the SnippetContentDigest of the version.
+        type: string
+      schemaVersion:
+        description: SchemaVersion must equal SnippetSchemaVersion.
+        type: string
+    type: object
+  promptv1.Alias:
+    properties:
+      alias:
+        description: Alias identifies the staging, preview or production environment.
+        type: string
+      revision:
+        description: Revision is the alias revision; zero indicates that it has never
+          been set.
+        type: integer
+      updatedAt:
+        description: UpdatedAt records when Prompt Studio last confirmed a release
+          to this alias.
+        type: string
+      versionID:
+        description: VersionID is the current immutable version ID, if the alias is
+          set.
+        type: string
+      versionNumber:
+        description: VersionNumber is the active published sequence number, if the
+          alias is set.
+        type: integer
+      versionURI:
+        description: VersionURI locates the current immutable version, if the alias
+          is set.
+        type: string
+    type: object
+  promptv1.AssetResponse:
+    properties:
+      archivedAt:
+        description: ArchivedAt records when the upstream asset was archived.
+        type: string
+      artifactID:
+        description: ArtifactID is the associated Artifact Store ID.
+        type: string
+      artifactURI:
+        description: ArtifactURI locates the upstream asset in Artifact Store.
+        type: string
+      createdAt:
+        description: CreatedAt records when the record was created.
+        type: string
+      description:
+        description: Description describes how the asset is used.
+        type: string
+      id:
+        description: ID is the unique identifier of this record.
+        type: string
+      kind:
+        description: Kind identifies a prompt or snippet.
+        type: string
+      labels:
+        additionalProperties:
+          type: string
+        description: Labels contains caller-defined metadata.
+        type: object
+      latestVersion:
+        description: LatestVersion is the latest published version recorded locally;
+          zero indicates no published version.
+        type: integer
+      name:
+        description: Name is the human-readable asset name.
+        type: string
+      prodRequireAdmin:
+        description: ProdRequireAdmin requires project manage access for production
+          releases.
+        type: boolean
+      prodRequireEval:
+        description: ProdRequireEval records whether production releases require a
+          successful evaluation.
+        type: boolean
+      projectID:
+        description: ProjectID is the Forge project ID.
+        type: string
+      promptType:
+        description: PromptType is text or chat for prompt assets.
+        type: string
+      tenantID:
+        description: TenantID is the Forge tenant ID.
+        type: string
+      updatedAt:
+        description: UpdatedAt records the last update time.
+        type: string
+    type: object
+  promptv1.CompatibilityDetails:
+    properties:
+      breakingChanges:
+        description: BreakingChanges contains schema changes that break the current
+          contract.
+        items:
+          $ref: '#/definitions/promptv1.CompatibilityIssue'
+        type: array
+      warnings:
+        description: Warnings contains the other schema changes callers may want to
+          review.
+        items:
+          $ref: '#/definitions/promptv1.CompatibilityIssue'
+        type: array
+    type: object
+  promptv1.CompatibilityErrorResponse:
+    properties:
+      code:
+        description: Code 错误码
+        type: string
+      details:
+        $ref: '#/definitions/promptv1.CompatibilityDetails'
+        description: Details contains the compatibility diagnostics.
+      message:
+        description: Message 详细错误信息
+        type: string
+      requestId:
+        description: RequestID 请求id，接收到请求的时候由中间件自动注入
+        type: string
+      statusCode:
+        description: StatusCode 状态码，推荐6位数字
+        type: integer
+    type: object
+  promptv1.CompatibilityIssue:
+    properties:
+      code:
+        description: Code is the machine-readable compatibility diagnostic.
+        type: string
+      field:
+        description: Field is the dotted path to the changed field.
+        type: string
+      message:
+        description: Message describes the diagnostic in human-readable terms.
+        type: string
+    type: object
+  promptv1.CompatibilityRequest:
+    properties:
+      targetVersion:
+        description: TargetVersion is the published version number to check.
+        minimum: 1
+        type: integer
+    required:
+    - targetVersion
+    type: object
+  promptv1.CompatibilityResponse:
+    properties:
+      breakingChanges:
+        description: BreakingChanges lists changes that break the current contract.
+        items:
+          $ref: '#/definitions/promptv1.CompatibilityIssue'
+        type: array
+      compatible:
+        description: Compatible reports whether the target preserves the current contract.
+        type: boolean
+      currentVersion:
+        description: CurrentVersion is the alias target at the time of the check,
+          if one exists.
+        type: integer
+      targetVersion:
+        description: TargetVersion is the candidate published version.
+        type: integer
+      warnings:
+        description: Warnings lists other changes callers may want to review.
+        items:
+          $ref: '#/definitions/promptv1.CompatibilityIssue'
+        type: array
+    type: object
+  promptv1.CreateAssetRequest:
+    properties:
+      description:
+        description: Description describes how the asset is used.
+        maxLength: 1024
+        type: string
+      kind:
+        description: Kind is prompt or snippet.
+        enum:
+        - prompt
+        - snippet
+        type: string
+      labels:
+        additionalProperties:
+          type: string
+        description: Labels are caller-defined metadata.
+        type: object
+      name:
+        description: Name is unique by kind in the project, case-insensitively.
+        maxLength: 128
+        type: string
+      prodRequireAdmin:
+        description: ProdRequireAdmin requires project manage access for production
+          releases.
+        type: boolean
+      promptType:
+        description: PromptType is text or chat for prompts and must be omitted for
+          snippets.
+        enum:
+        - text
+        - chat
+        type: string
+    required:
+    - kind
+    - name
+    type: object
+  promptv1.CreateDraftRequest:
+    properties:
+      promptSource:
+        $ref: '#/definitions/promptspec.PromptSourcePayload'
+        description: PromptSource contains editable source for a prompt.
+      snippetSource:
+        $ref: '#/definitions/promptspec.SnippetSourcePayload'
+        description: SnippetSource contains editable source for a snippet.
+      sourceVersionNumber:
+        description: SourceVersionNumber copies the source from a published version
+          of this asset.
+        minimum: 1
+        type: integer
+    type: object
+  promptv1.Dependent:
+    properties:
+      aliases:
+        description: Aliases lists release aliases that point to the referencing prompt
+          version.
+        items:
+          type: string
+        type: array
+      projectID:
+        description: ProjectID is the Forge project ID.
+        type: string
+      promptAssetID:
+        description: PromptAssetID is the Prompt Studio ID of the referencing prompt.
+        type: string
+      promptName:
+        description: PromptName is the name of the referencing prompt.
+        type: string
+      promptVersion:
+        description: PromptVersion is the published sequence number of the referencing
+          prompt.
+        type: integer
+      snippetAlias:
+        description: SnippetAlias is the name used for the snippet within the prompt.
+        type: string
+      snippetVersionURI:
+        description: SnippetVersionURI identifies the immutable snippet version used
+          at publication.
+        type: string
+    type: object
+  promptv1.DependentsResponse:
+    properties:
+      activeItems:
+        description: ActiveItems contains references from versions targeted by at
+          least one alias.
+        items:
+          $ref: '#/definitions/promptv1.Dependent'
+        type: array
+      historicalItems:
+        description: HistoricalItems contains references from other published versions.
+        items:
+          $ref: '#/definitions/promptv1.Dependent'
+        type: array
+    type: object
+  promptv1.DraftResponse:
+    properties:
+      assetID:
+        description: AssetID is the Prompt Studio asset ID.
+        type: string
+      createdBy:
+        description: CreatedBy identifies the actor who first created the draft.
+        type: string
+      draftID:
+        description: DraftID is the upstream draft identifier.
+        type: string
+      kind:
+        description: Kind identifies a prompt or snippet.
+        type: string
+      promptSource:
+        $ref: '#/definitions/promptspec.PromptSourcePayload'
+        description: PromptSource contains editable source for a prompt.
+      revision:
+        description: Revision is the revision used for optimistic concurrency.
+        type: integer
+      snippetSource:
+        $ref: '#/definitions/promptspec.SnippetSourcePayload'
+        description: SnippetSource contains editable source for a snippet.
+      updatedAt:
+        description: UpdatedAt records when the current draft revision was written.
+        type: string
+    type: object
+  promptv1.DraftSummary:
+    properties:
+      createdBy:
+        description: CreatedBy identifies the actor who first created the draft.
+        type: string
+      draftID:
+        description: DraftID is the upstream draft identifier.
+        type: string
+      revision:
+        description: Revision is the revision used for optimistic concurrency.
+        type: integer
+      updatedAt:
+        description: UpdatedAt records when the current draft revision was written.
+        type: string
+    type: object
+  promptv1.ListAliasesResponse:
+    properties:
+      items:
+        description: Items contains staging, preview and production, in that order.
+        items:
+          $ref: '#/definitions/promptv1.Alias'
+        type: array
+    type: object
+  promptv1.ListAssetsResponse:
+    properties:
+      items:
+        description: Items contains the records on this page.
+        items:
+          $ref: '#/definitions/promptv1.AssetResponse'
+        type: array
+      nextCursor:
+        description: NextCursor continues the list when there are more records.
+        type: string
+    type: object
+  promptv1.ListAuditsResponse:
+    properties:
+      items:
+        description: Items contains the records on this page.
+        items:
+          $ref: '#/definitions/promptv1.ReleaseAudit'
+        type: array
+      nextCursor:
+        description: NextCursor continues the list when there are more records.
+        type: string
+    type: object
+  promptv1.ListDraftsResponse:
+    properties:
+      items:
+        description: Items contains the records on this page.
+        items:
+          $ref: '#/definitions/promptv1.DraftSummary'
+        type: array
+      nextCursor:
+        description: NextCursor continues the list when there are more records.
+        type: string
+    type: object
+  promptv1.ListVersionsResponse:
+    properties:
+      items:
+        description: Items contains the records on this page.
+        items:
+          $ref: '#/definitions/promptv1.VersionSummary'
+        type: array
+      nextCursor:
+        description: NextCursor continues the list when there are more records.
+        type: string
+    type: object
+  promptv1.ProjectVersion:
+    properties:
+      assetID:
+        description: AssetID is the Prompt Studio asset ID.
+        type: string
+      createdBy:
+        description: CreatedBy identifies the actor who published the version.
+        type: string
+      kind:
+        description: Kind identifies a prompt or snippet.
+        type: string
+      number:
+        description: Number is the positive sequence number assigned at publication.
+        type: integer
+      promptPayload:
+        $ref: '#/definitions/promptspec.PromptVersionPayload'
+        description: PromptPayload contains the compiled prompt when the asset kind
+          is prompt.
+      publishedAt:
+        description: PublishedAt records when the immutable version was published.
+        type: string
+      snippetPayload:
+        $ref: '#/definitions/promptspec.SnippetVersionPayload'
+        description: SnippetPayload contains the compiled snippet when the asset kind
+          is snippet.
+      versionID:
+        description: VersionID is the immutable version ID in Artifact Store.
+        type: string
+      versionURI:
+        description: VersionURI locates the immutable version in Artifact Store.
+        type: string
+    type: object
+  promptv1.PublishVersionRequest:
+    properties:
+      commitMessage:
+        description: CommitMessage is the optional description of the published change.
+        maxLength: 512
+        type: string
+      deleteDraftAfterPublish:
+        default: true
+        description: DeleteDraftAfterPublish requests cleanup of the published draft
+          revision. The HTTP default is true.
+        type: boolean
+      draftID:
+        description: DraftID is the upstream draft identifier.
+        type: string
+      expectedDraftRevision:
+        description: ExpectedDraftRevision selects the exact draft revision to publish.
+        type: integer
+      promptSource:
+        $ref: '#/definitions/promptspec.PromptSourcePayload'
+        description: PromptSource contains editable source for a prompt.
+      snippetSource:
+        $ref: '#/definitions/promptspec.SnippetSourcePayload'
+        description: SnippetSource contains editable source for a snippet.
+    type: object
+  promptv1.PublishVersionResponse:
+    properties:
+      draftRetained:
+        description: DraftRetained reports whether the source draft was kept after
+          publication.
+        type: boolean
+      draftRetainedReason:
+        description: DraftRetainedReason describes why the published draft remains
+          available.
+        type: string
+      version:
+        $ref: '#/definitions/promptv1.ProjectVersion'
+    type: object
+  promptv1.ReleaseAudit:
+    properties:
+      action:
+        description: Action is promote or rollback.
+        type: string
+      actorID:
+        description: ActorID identifies the verified actor who requested the transition.
+        type: string
+      alias:
+        description: Alias identifies the staging, preview or production environment.
+        type: string
+      assetID:
+        description: AssetID is the Prompt Studio asset ID.
+        type: string
+      createdAt:
+        description: CreatedAt records when the record was created.
+        type: string
+      force:
+        description: Force records a request to bypass the production compatibility
+          check.
+        type: boolean
+      fromAliasRevision:
+        description: FromAliasRevision is the alias revision read before the transition.
+        type: integer
+      fromVersion:
+        description: FromVersion is the previous target version, if one existed.
+        type: integer
+      id:
+        description: ID is the unique identifier of this record.
+        type: string
+      leaseUntil:
+        description: LeaseUntil is the deadline for a pending transition before reconciliation
+          can inspect it.
+        type: string
+      projectID:
+        description: ProjectID is the Forge project ID.
+        type: string
+      reason:
+        description: Reason records the justification supplied for the change.
+        type: string
+      requestKey:
+        description: RequestKey is the scoped idempotency key for this transition.
+        type: string
+      resolutionReason:
+        description: ResolutionReason records the explanation for manual closure.
+        type: string
+      resolvedAt:
+        description: ResolvedAt records when the audit reached a terminal state.
+        type: string
+      status:
+        description: Status is pending, succeeded, failed or unknown.
+        type: string
+      tenantID:
+        description: TenantID is the Forge tenant ID.
+        type: string
+      toAliasRevision:
+        description: ToAliasRevision is the confirmed revision of the changed alias
+          when known.
+        type: integer
+      toVersion:
+        description: ToVersion is the target version requested by the transition.
+        type: integer
+    type: object
+  promptv1.ReleaseRequest:
+    properties:
+      force:
+        description: Force bypasses the production compatibility check. When true,
+          Reason is required.
+        type: boolean
+      reason:
+        description: Reason records the justification supplied for the change.
+        maxLength: 512
+        type: string
+      targetVersion:
+        description: TargetVersion is the candidate published version.
+        minimum: 1
+        type: integer
+    required:
+    - targetVersion
+    type: object
+  promptv1.RenderRequest:
+    properties:
+      alias:
+        description: Alias selects staging, preview or production. Omit when versionNumber
+          is supplied.
+        type: string
+      draftID:
+        description: DraftID selects an editable draft to compile and render.
+        type: string
+      placeholders:
+        additionalProperties:
+          items:
+            $ref: '#/definitions/promptspec.RenderedMessage'
+          type: array
+        description: Placeholders provides message sequences for chat placeholders.
+        type: object
+      variables:
+        additionalProperties: {}
+        description: Variables provides values for template variables.
+        type: object
+      versionNumber:
+        description: VersionNumber selects an immutable version. Omit when alias is
+          supplied.
+        type: integer
+    type: object
+  promptv1.RenderResponse:
+    properties:
+      manifest:
+        $ref: '#/definitions/promptspec.RenderManifest'
+        description: Manifest records the inputs and dependencies used for rendering.
+      messages:
+        description: Messages contains the rendered messages for a chat prompt.
+        items:
+          $ref: '#/definitions/promptspec.RenderedMessage'
+        type: array
+      outputSchema:
+        additionalProperties: {}
+        description: OutputSchema describes the expected shape of a chat result, when
+          configured.
+        type: object
+      promptType:
+        description: PromptType is text or chat for prompt assets.
+        type: string
+      systemPrompt:
+        description: SystemPrompt contains the rendered text for a text prompt.
+        type: string
+      variablesDigest:
+        description: VariablesDigest identifies the input variables used for rendering.
+        type: string
+    type: object
+  promptv1.ResolveAuditRequest:
+    properties:
+      reason:
+        description: Reason records how the operator determined the outcome.
+        maxLength: 512
+        type: string
+      resolvedStatus:
+        description: Status is the verified terminal status, succeeded or failed.
+        enum:
+        - succeeded
+        - failed
+        type: string
+      toAliasRevision:
+        description: ToAliasRevision is the observed alias revision, if known.
+        minimum: 0
+        type: integer
+    required:
+    - reason
+    - resolvedStatus
+    type: object
+  promptv1.RollbackRequest:
+    properties:
+      force:
+        description: Force bypasses the production compatibility check.
+        type: boolean
+      reason:
+        description: Reason is the nonblank justification for the rollback.
+        maxLength: 512
+        type: string
+      targetVersion:
+        description: TargetVersion is the published version to restore.
+        minimum: 1
+        type: integer
+    required:
+    - reason
+    - targetVersion
+    type: object
+  promptv1.UpdateAssetRequest:
+    properties:
+      description:
+        description: Description replaces the current description.
+        maxLength: 1024
+        type: string
+      labels:
+        additionalProperties:
+          type: string
+        description: Labels replace the current labels.
+        type: object
+      name:
+        description: Name replaces the current name.
+        maxLength: 128
+        type: string
+      prodRequireAdmin:
+        description: ProdRequireAdmin changes the production release permission requirement.
+        type: boolean
+      prodRequireEval:
+        description: ProdRequireEval can be disabled. Enabling it is unavailable in
+          M1.
+        type: boolean
+    type: object
+  promptv1.UpdateDraftRequest:
+    properties:
+      expectedRevision:
+        description: ExpectedRevision is the revision the caller is editing.
+        minimum: 1
+        type: integer
+      promptSource:
+        $ref: '#/definitions/promptspec.PromptSourcePayload'
+        description: PromptSource contains editable source for a prompt.
+      snippetSource:
+        $ref: '#/definitions/promptspec.SnippetSourcePayload'
+        description: SnippetSource contains editable source for a snippet.
+    required:
+    - expectedRevision
+    type: object
+  promptv1.ValidationDetails:
+    properties:
+      field:
+        description: Field is the dotted JSON field path.
+        type: string
+    type: object
+  promptv1.ValidationErrorResponse:
+    properties:
+      code:
+        description: Code 错误码
+        type: string
+      details:
+        $ref: '#/definitions/promptv1.ValidationDetails'
+        description: Details identifies the invalid field when the validator supplies
+          a path.
+      message:
+        description: Message 详细错误信息
+        type: string
+      requestId:
+        description: RequestID 请求id，接收到请求的时候由中间件自动注入
+        type: string
+      statusCode:
+        description: StatusCode 状态码，推荐6位数字
+        type: integer
+    type: object
+  promptv1.VersionSelector:
+    properties:
+      alias:
+        description: Alias selects staging, preview or production. Omit when versionNumber
+          is supplied.
+        type: string
+      versionNumber:
+        description: VersionNumber selects an immutable version. Omit when alias is
+          supplied.
+        type: integer
+    type: object
+  promptv1.VersionSummary:
+    properties:
+      commitMessage:
+        description: CommitMessage is the optional description of the published change.
+        type: string
+      createdBy:
+        description: CreatedBy identifies the actor who published the version.
+        type: string
+      number:
+        description: Number is the positive sequence number assigned at publication.
+        type: integer
+      publishedAt:
+        description: PublishedAt records when the immutable version was published.
+        type: string
+      versionID:
+        description: VersionID is the immutable version ID in Artifact Store.
+        type: string
+      versionURI:
+        description: VersionURI locates the immutable version in Artifact Store.
+        type: string
+    type: object
+info:
+  contact: {}
+  description: Project-scoped prompt assets, drafts, immutable versions and release
+    aliases.
+  title: Prompt Studio API
+  version: 0.1.0
+paths:
+  /v1/tenants/{tid}/projects/{pid}/prompts:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - default: 20
+        description: Page size
+        in: query
+        maximum: 100
+        minimum: 1
+        name: limit
+        type: integer
+      - description: Cursor from a previous page
+        in: query
+        name: cursor
+        type: string
+      - description: Asset kind
+        enum:
+        - prompt
+        - snippet
+        in: query
+        name: kind
+        type: string
+      - description: Prompt type
+        enum:
+        - text
+        - chat
+        in: query
+        name: promptType
+        type: string
+      - description: Search name or description
+        in: query
+        maxLength: 128
+        name: query
+        type: string
+      - default: false
+        description: Include archived assets
+        in: query
+        name: includeArchived
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.ListAssetsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: List assets in a project
+      tags:
+      - prompts
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        maxLength: 64
+        minLength: 1
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.CreateAssetRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/promptv1.AssetResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Create a prompt or snippet asset
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.AssetResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Get an asset
+      tags:
+      - prompts
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.UpdateAssetRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.AssetResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Update asset metadata
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.ListAliasesResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: List release aliases
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/compatibility:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Release alias
+        enum:
+        - staging
+        - preview
+        - production
+        in: path
+        name: alias
+        required: true
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.CompatibilityRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.CompatibilityResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Check whether a version is compatible with the alias target
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/promote:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Release alias
+        enum:
+        - staging
+        - preview
+        - production
+        in: path
+        name: alias
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        maxLength: 64
+        minLength: 1
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.ReleaseRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.ReleaseAudit'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Only SchemaIncompatible includes compatibility details
+          schema:
+            $ref: '#/definitions/promptv1.CompatibilityErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Promote a version to an alias
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/rollback:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Release alias
+        enum:
+        - staging
+        - preview
+        - production
+        in: path
+        name: alias
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        maxLength: 64
+        minLength: 1
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.RollbackRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.ReleaseAudit'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Only SchemaIncompatible includes compatibility details
+          schema:
+            $ref: '#/definitions/promptv1.CompatibilityErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Roll an alias back to a version
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/archive:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        maxLength: 64
+        minLength: 1
+        name: Idempotency-Key
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.AssetResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Archive an asset
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/audits:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - default: 20
+        description: Page size
+        in: query
+        maximum: 100
+        minimum: 1
+        name: limit
+        type: integer
+      - description: Cursor from a previous page
+        in: query
+        name: cursor
+        type: string
+      - description: Release alias
+        enum:
+        - staging
+        - preview
+        - production
+        in: query
+        name: alias
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.ListAuditsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: List the release audit history
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/audits/{auditID}/resolve:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Release audit ID
+        in: path
+        name: auditID
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        maxLength: 64
+        minLength: 1
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.ResolveAuditRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.ReleaseAudit'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Manually resolve an unknown release outcome
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/dependents:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.DependentsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Find prompt versions that use a snippet
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - default: 20
+        description: Page size, capped at 20 by the service
+        in: query
+        maximum: 100
+        minimum: 1
+        name: limit
+        type: integer
+      - description: Cursor from a previous page
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.ListDraftsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: List drafts of an asset
+      tags:
+      - prompts
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        maxLength: 64
+        minLength: 1
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.CreateDraftRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/promptv1.DraftResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Create a draft
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts/{draftID}:
+    delete:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Draft ID
+        in: path
+        name: draftID
+        required: true
+        type: string
+      - description: Expected draft revision
+        in: query
+        minimum: 1
+        name: expectedRevision
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Draft deleted
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Delete a draft if its revision matches
+      tags:
+      - prompts
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Draft ID
+        in: path
+        name: draftID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.DraftResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Get a draft and its source
+      tags:
+      - prompts
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Draft ID
+        in: path
+        name: draftID
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        maxLength: 64
+        minLength: 1
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.UpdateDraftRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.DraftResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Replace a draft if its revision matches
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/render:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.RenderRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.RenderResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Render a draft or published prompt for debugging
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/resolve:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: One of alias or version is required
+        enum:
+        - staging
+        - preview
+        - production
+        in: query
+        name: alias
+        type: string
+      - description: One of version or alias is required
+        in: query
+        minimum: 1
+        name: version
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.ProjectVersion'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Resolve a published prompt from query parameters
+      tags:
+      - prompts
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.VersionSelector'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.ProjectVersion'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Resolve a published prompt by version number or alias
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/versions:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - default: 20
+        description: Page size
+        in: query
+        maximum: 100
+        minimum: 1
+        name: limit
+        type: integer
+      - description: Cursor from a previous page
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.ListVersionsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: List published versions
+      tags:
+      - prompts
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Idempotency key
+        in: header
+        maxLength: 64
+        minLength: 1
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.PublishVersionRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/promptv1.PublishVersionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Publish an immutable version
+      tags:
+      - prompts
+  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/versions/{number}:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Forge tenant ID
+        in: path
+        name: tid
+        required: true
+        type: string
+      - description: Forge project ID
+        in: path
+        name: pid
+        required: true
+        type: string
+      - description: Prompt Studio asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Positive version number
+        in: path
+        minimum: 1
+        name: number
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.ProjectVersion'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Get a published version
+      tags:
+      - prompts
+securityDefinitions:
+  BearerAuth:
+    description: Bearer token accepted by Forge Tenant.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

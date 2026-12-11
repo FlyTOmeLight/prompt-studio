@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/gowebpki/jcs"
 )
 
 var (
@@ -220,6 +222,7 @@ func formatVariable(value any) string {
 		return strings.Join(list, "\n")
 	default:
 		n, _ := numberOf(v)
-		return string(appendCanonicalNumber(nil, n))
+		formatted, _ := jcs.NumberToJSON(n) // MergeVariables has already checked finiteness.
+		return formatted
 	}
 }

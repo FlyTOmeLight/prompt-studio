@@ -141,20 +141,29 @@ func TestResolveCacheAndSWR(t *testing.T) {
 	expire := func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		value, ok := c.aliases.get(ref)
+		value, ok := c.aliases.Get(ref)
 		if !ok {
 			t.Fatal("alias missing")
 		}
 		value.expires = time.Now().Add(-time.Second)
-		c.aliases.put(ref, value)
+		c.aliases.Add(ref, value)
 	}
-	awaitRefresh := func() {
+	currentRefresh := func() chan struct{} {
 		c.mu.Lock()
-		f := c.pending[ref]
-		c.mu.Unlock()
-		if f != nil {
-			waitSignal(t, f.done)
+		defer c.mu.Unlock()
+		return c.refreshing[ref]
+	}
+	finishRefresh := func(refresh <-chan struct{}) {
+		t.Helper()
+		if refresh == nil {
+			t.Fatal("background refresh is missing")
 		}
+		select {
+		case resume <- struct{}{}:
+		case <-time.After(time.Second):
+			t.Fatal("refresh stopped waiting for the peer")
+		}
+		waitSignal(t, refresh)
 	}
 
 	first := expectResolution(t, c, ref, 1, false)
@@ -175,8 +184,9 @@ func TestResolveCacheAndSWR(t *testing.T) {
 	blocking.Store(true)
 	expectResolution(t, c, ref, 1, true)
 	waitSignal(t, entered)
+	refresh := currentRefresh()
 	var group sync.WaitGroup
-	for range 12 {
+	for range 50 {
 		group.Go(func() {
 			got, err := c.Resolve(t.Context(), ref)
 			if err != nil || got.Number != 1 || !got.CacheHit {
@@ -185,21 +195,24 @@ func TestResolveCacheAndSWR(t *testing.T) {
 		})
 	}
 	group.Wait()
+	if refresh == nil || currentRefresh() != refresh || aliasCalls.Load() != 2 {
+		t.Fatal("concurrent stale reads must share the same background refresh")
+	}
+	finishRefresh(refresh)
 	if aliasCalls.Load() != 2 {
 		t.Fatalf("alias refreshed %d times", aliasCalls.Load())
 	}
-	close(resume)
-	awaitRefresh()
-	blocking.Store(false)
 	expectResolution(t, c, ref, 2, true)
 
 	expire()
 	unavailable.Store(true)
 	expectResolution(t, c, ref, 2, true)
-	awaitRefresh()
+	waitSignal(t, entered)
+	finishRefresh(currentRefresh())
 	expectResolution(t, c, ref, 2, true)
-	awaitRefresh()
-	if aliasCalls.Load() < 3 {
+	waitSignal(t, entered)
+	finishRefresh(currentRefresh())
+	if aliasCalls.Load() != 4 {
 		t.Fatal("outage did not trigger refresh")
 	}
 
