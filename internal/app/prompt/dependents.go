@@ -1,6 +1,8 @@
 package prompt
 
 import (
+	"maps"
+
 	"github.com/google/uuid"
 
 	"github.com/FlyTOmeLight/prompt-studio/internal/table"
@@ -20,32 +22,54 @@ func (s *Service) dependents(r *request) (*promptv1.DependentsResponse, error) {
 		SnippetVersionURI string
 		ArtifactID        string
 	}
-	err := table.DependenciesBySnippet(s.db.WithContext(r.ctx), r.identity.TenantID, r.asset.ID).
-		Select("a.project_id, a.name AS prompt_name, a.artifact_id, prompt_dependencies.prompt_asset_id, prompt_dependencies.prompt_version, prompt_dependencies.snippet_alias, prompt_dependencies.snippet_version_uri").
+	query := table.DependenciesBySnippet(s.db.WithContext(r.ctx), r.identity.TenantID, r.asset.ID).
+		Select("COALESCE(a.project_id, '') AS project_id, a.name AS prompt_name, a.artifact_id, prompt_dependencies.prompt_asset_id, prompt_dependencies.prompt_version, prompt_dependencies.snippet_alias, prompt_dependencies.snippet_version_uri").
 		Joins("JOIN prompt_assets a ON a.id = prompt_dependencies.prompt_asset_id AND a.tenant_id = prompt_dependencies.tenant_id").
-		Where("a.project_id = ? AND a.kind = ?", r.identity.ProjectID, kindPrompt).
-		Order("a.id ASC, prompt_dependencies.prompt_version DESC, prompt_dependencies.snippet_alias").
-		Find(&rows).Error
-	if err != nil {
+		Where("a.kind = ?", kindPrompt)
+	if r.identity.ProjectID != "" {
+		query = query.Where("a.project_id = ?", r.identity.ProjectID)
+	}
+	if err := query.Order("a.id ASC, prompt_dependencies.prompt_version DESC, prompt_dependencies.snippet_alias").
+		Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := &promptv1.DependentsResponse{
 		ActiveItems:     []promptv1.Dependent{},
 		HistoricalItems: []promptv1.Dependent{},
 	}
-	assetIDs := make([]uuid.UUID, 0)
-	for i, row := range rows {
-		if i == 0 || rows[i-1].PromptAssetID != row.PromptAssetID {
-			assetIDs = append(assetIDs, row.PromptAssetID)
+	allowed := map[string]bool{"": true}
+	allowed[r.identity.ProjectID] = true
+	visible := rows[:0]
+	assetIDs := make(map[string][]uuid.UUID)
+	for _, row := range rows {
+		if _, checked := allowed[row.ProjectID]; !checked {
+			canRead, err := s.canReadScope(r, row.ProjectID)
+			if err != nil {
+				return nil, err
+			}
+			allowed[row.ProjectID] = canRead
 		}
+		if !allowed[row.ProjectID] {
+			continue
+		}
+		if n := len(visible); n == 0 || visible[n-1].PromptAssetID != row.PromptAssetID {
+			assetIDs[row.ProjectID] = append(assetIDs[row.ProjectID], row.PromptAssetID)
+		}
+		visible = append(visible, row)
 	}
-	audits, err := s.latestSuccessfulReleases(r, assetIDs)
-	if err != nil {
-		return nil, err
+	audits := make(map[uuid.UUID]map[string]successfulRelease)
+	for projectID, ids := range assetIDs {
+		host := *r
+		host.identity.ProjectID = projectID
+		releases, err := s.latestSuccessfulReleases(&host, ids)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(audits, releases)
 	}
 	var aliases map[int64][]string
-	for i, row := range rows {
-		if i == 0 || rows[i-1].PromptAssetID != row.PromptAssetID {
+	for i, row := range visible {
+		if i == 0 || visible[i-1].PromptAssetID != row.PromptAssetID {
 			aliases = make(map[int64][]string, len(environments))
 			if local := audits[row.PromptAssetID]; len(local) > 0 {
 				for _, name := range environments {
@@ -56,6 +80,7 @@ func (s *Service) dependents(r *request) (*promptv1.DependentsResponse, error) {
 			} else {
 				prompt := *r
 				prompt.asset = &table.PromptAsset{ArtifactID: row.ArtifactID}
+				prompt.identity.ProjectID = row.ProjectID
 				items, err := s.aliasEntries(&prompt)
 				if err != nil {
 					return nil, err

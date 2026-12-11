@@ -16,6 +16,7 @@ import (
 
 	"github.com/FlyTOmeLight/prompt-studio/pkg/promptspec"
 	"github.com/FlyTOmeLight/server-go/apierr"
+	"github.com/FlyTOmeLight/server-go/constants"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -102,7 +103,10 @@ func TestResolveCacheAndSWR(t *testing.T) {
 	var blocking, unavailable atomic.Bool
 	entered, resume := make(chan struct{}, 1), make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/sdk/v1/tenants/tn/projects/p/prompts/asset/resolve" ||
+		if r.Method != "GET" || r.URL.Path != "/sdk/v1/prompts/asset/resolve" ||
+			r.Header.Get(
+				constants.HeaderTenantID,
+			) != "tn" || r.Header.Get(constants.HeaderProjectID) != "p" ||
 			r.Header.Get("Authorization") != "Bearer ftk_example" {
 			t.Errorf("wrong SDK request %s %s", r.Method, r.URL)
 		}

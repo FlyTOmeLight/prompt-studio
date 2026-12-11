@@ -94,15 +94,15 @@ func validURISegment(part string) bool {
 		strings.IndexFunc(part, unicode.IsControl) < 0
 }
 
-// ValidateAgentPromptURI accepts project-scoped prompt versions and the
-// staging, preview, and production aliases. Other URIs return InvalidParameter.
+// ValidateAgentPromptURI accepts project-scoped or tenant-scoped prompt versions
+// and the staging, preview, and production aliases. Other URIs return InvalidParameter.
 func ValidateAgentPromptURI(raw string) error {
 	u, err := ParseArtifactURI(raw)
 	if err != nil {
 		return err
 	}
-	if u.ProjectID == "" || u.ArtifactType != "prompt" {
-		return specError(InvalidParameter, "artifactURI", "expected a project-scoped prompt")
+	if u.ArtifactType != "prompt" {
+		return specError(InvalidParameter, "artifactURI", "expected a prompt artifact URI")
 	}
 	if u.VersionID != "" {
 		return nil

@@ -1,14 +1,14 @@
 {
     "swagger": "2.0",
     "info": {
-        "description": "Project-scoped prompt assets, drafts, immutable versions and release aliases.",
+        "description": "Tenant- and project-scoped prompt assets, drafts, immutable versions and release aliases.",
         "title": "Prompt Studio API",
         "contact": {},
         "version": "0.1.0"
     },
     "basePath": "/",
     "paths": {
-        "/v1/tenants/{tid}/projects/{pid}/prompts": {
+        "/v1/prompts": {
             "get": {
                 "security": [
                     {
@@ -24,21 +24,20 @@
                 "tags": [
                     "prompts"
                 ],
-                "summary": "List assets in a project",
+                "summary": "List assets in the selected scope",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "maximum": 100,
@@ -160,17 +159,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "maxLength": 64,
@@ -255,7 +253,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}": {
+        "/v1/prompts/{id}": {
             "get": {
                 "security": [
                     {
@@ -275,17 +273,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -365,17 +362,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -458,7 +454,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases": {
+        "/v1/prompts/{id}/aliases": {
             "get": {
                 "security": [
                     {
@@ -478,17 +474,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -550,7 +545,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/compatibility": {
+        "/v1/prompts/{id}/aliases/{alias}/compatibility": {
             "post": {
                 "security": [
                     {
@@ -570,17 +565,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -675,7 +669,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/promote": {
+        "/v1/prompts/{id}/aliases/{alias}/promote": {
             "post": {
                 "security": [
                     {
@@ -695,17 +689,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -809,7 +802,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/rollback": {
+        "/v1/prompts/{id}/aliases/{alias}/rollback": {
             "post": {
                 "security": [
                     {
@@ -829,17 +822,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -943,7 +935,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/archive": {
+        "/v1/prompts/{id}/archive": {
             "post": {
                 "security": [
                     {
@@ -963,17 +955,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -1050,7 +1041,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/audits": {
+        "/v1/prompts/{id}/audits": {
             "get": {
                 "security": [
                     {
@@ -1070,17 +1061,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -1168,7 +1158,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/audits/{auditID}/resolve": {
+        "/v1/prompts/{id}/audits/{auditID}/resolve": {
             "post": {
                 "security": [
                     {
@@ -1188,17 +1178,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -1297,7 +1286,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/dependents": {
+        "/v1/prompts/{id}/dependents": {
             "get": {
                 "security": [
                     {
@@ -1317,17 +1306,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -1389,7 +1377,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts": {
+        "/v1/prompts/{id}/drafts": {
             "get": {
                 "security": [
                     {
@@ -1409,17 +1397,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -1514,17 +1501,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -1616,7 +1602,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts/{draftID}": {
+        "/v1/prompts/{id}/drafts/{draftID}": {
             "get": {
                 "security": [
                     {
@@ -1636,17 +1622,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -1733,17 +1718,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -1860,17 +1844,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -1950,7 +1933,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/render": {
+        "/v1/prompts/{id}/render": {
             "post": {
                 "security": [
                     {
@@ -1970,17 +1953,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -2063,7 +2045,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/resolve": {
+        "/v1/prompts/{id}/resolve": {
             "get": {
                 "security": [
                     {
@@ -2083,17 +2065,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -2191,17 +2172,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -2278,7 +2258,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/versions": {
+        "/v1/prompts/{id}/versions": {
             "get": {
                 "security": [
                     {
@@ -2298,17 +2278,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -2403,17 +2382,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -2505,7 +2483,7 @@
                 }
             }
         },
-        "/v1/tenants/{tid}/projects/{pid}/prompts/{id}/versions/{number}": {
+        "/v1/prompts/{id}/versions/{number}": {
             "get": {
                 "security": [
                     {
@@ -2525,17 +2503,16 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Forge tenant ID",
-                        "name": "tid",
-                        "in": "path",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Forge project ID",
-                        "name": "pid",
-                        "in": "path",
-                        "required": true
+                        "description": "Project scope selection; omit for tenant-scoped assets",
+                        "name": "x-forge-project-id",
+                        "in": "header"
                     },
                     {
                         "type": "string",
@@ -2930,7 +2907,7 @@
                     "type": "string"
                 },
                 "prodRequireAdmin": {
-                    "description": "ProdRequireAdmin requires project manage access for production releases.",
+                    "description": "ProdRequireAdmin requires manage access in the selected scope for production releases.",
                     "type": "boolean"
                 },
                 "prodRequireEval": {
@@ -2938,7 +2915,7 @@
                     "type": "boolean"
                 },
                 "projectID": {
-                    "description": "ProjectID is the Forge project ID.",
+                    "description": "ProjectID is the Forge project ID, omitted for tenant-scoped assets.",
                     "type": "string"
                 },
                 "promptType": {
@@ -3088,12 +3065,12 @@
                     }
                 },
                 "name": {
-                    "description": "Name is unique by kind in the project, case-insensitively.",
+                    "description": "Name is unique by kind in the selected scope, case-insensitively.",
                     "type": "string",
                     "maxLength": 128
                 },
                 "prodRequireAdmin": {
-                    "description": "ProdRequireAdmin requires project manage access for production releases.",
+                    "description": "ProdRequireAdmin requires manage access in the selected scope for production releases.",
                     "type": "boolean"
                 },
                 "promptType": {
@@ -3135,7 +3112,7 @@
                     }
                 },
                 "projectID": {
-                    "description": "ProjectID is the Forge project ID.",
+                    "description": "ProjectID is the Forge project ID, omitted for tenant-scoped assets.",
                     "type": "string"
                 },
                 "promptAssetID": {
@@ -3445,7 +3422,7 @@
                     "type": "string"
                 },
                 "projectID": {
-                    "description": "ProjectID is the Forge project ID.",
+                    "description": "ProjectID is the Forge project ID, omitted for tenant-scoped assets.",
                     "type": "string"
                 },
                 "reason": {

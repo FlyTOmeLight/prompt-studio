@@ -56,28 +56,32 @@ func TestArtifactURIParsing(t *testing.T) {
 }
 
 func TestScopedURIValidation(t *testing.T) {
-	const prefix = "artifact://tenant/projects/project/artifacts/prompt/p/"
-	for _, tt := range []struct {
-		suffix string
-		ok     bool
-	}{
-		{suffix: "versions/12", ok: true},
-		{suffix: "aliases/staging", ok: true},
-		{suffix: "aliases/preview", ok: true},
-		{suffix: "aliases/production", ok: true},
-		{suffix: "aliases/latest", ok: false},
-		{suffix: "aliases/canary", ok: false},
+	for _, prefix := range []string{
+		"artifact://tenant/projects/project/artifacts/prompt/p/",
+		"artifact://tenant/artifacts/prompt/p/",
 	} {
-		err := ValidateAgentPromptURI(prefix + tt.suffix)
-		if tt.ok && err != nil {
-			t.Errorf("%s: %v", tt.suffix, err)
-		} else if !tt.ok {
-			wantCode(t, err, InvalidParameter)
+		for _, tt := range []struct {
+			suffix string
+			ok     bool
+		}{
+			{suffix: "versions/12", ok: true},
+			{suffix: "aliases/staging", ok: true},
+			{suffix: "aliases/preview", ok: true},
+			{suffix: "aliases/production", ok: true},
+			{suffix: "aliases/latest", ok: false},
+			{suffix: "aliases/canary", ok: false},
+		} {
+			err := ValidateAgentPromptURI(prefix + tt.suffix)
+			if tt.ok && err != nil {
+				t.Errorf("%s%s: %v", prefix, tt.suffix, err)
+			} else if !tt.ok {
+				wantCode(t, err, InvalidParameter)
+			}
 		}
 	}
-	wantCode(t, ValidateAgentPromptURI("artifact://tenant/artifacts/prompt/p/versions/v"), InvalidParameter)
 	wantCode(t, ValidateAgentPromptURI(snippetURI), InvalidParameter)
 
+	const prefix = "artifact://tenant/projects/project/artifacts/prompt/p/"
 	for _, tt := range []struct {
 		name, uri, tenant, project string
 		shared, ok                 bool
@@ -87,6 +91,8 @@ func TestScopedURIValidation(t *testing.T) {
 		{name: "wrong_tenant", uri: snippetURI, tenant: "wrong", project: "project", shared: true, ok: false},
 		{name: "tenant_shared_disabled", uri: "artifact://tenant/artifacts/prompt-snippet/s/versions/v", tenant: "tenant", project: "project", shared: false, ok: false},
 		{name: "tenant_shared_enabled", uri: "artifact://tenant/artifacts/prompt-snippet/s/versions/v", tenant: "tenant", project: "project", shared: true, ok: true},
+		{name: "tenant_prompt_uses_tenant_snippet", uri: "artifact://tenant/artifacts/prompt-snippet/s/versions/v", tenant: "tenant", project: "", shared: true, ok: true},
+		{name: "tenant_prompt_rejects_project_snippet", uri: snippetURI, tenant: "tenant", project: "", shared: true, ok: false},
 		{name: "alias", uri: "artifact://tenant/projects/project/artifacts/prompt-snippet/s/aliases/production", tenant: "tenant", project: "project", shared: false, ok: false},
 		{name: "wrong_type", uri: prefix + "versions/v", tenant: "tenant", project: "project", shared: false, ok: false},
 	} {

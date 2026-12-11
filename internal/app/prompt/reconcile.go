@@ -160,7 +160,7 @@ func (s *Service) reconcile(
 	row *table.PromptReleaseAudit,
 	meta auditReplay,
 ) (map[string]any, error) {
-	asset, err := table.GetPromptAsset(ctx, s.db, row.TenantID, &row.ProjectID, row.AssetID)
+	asset, err := table.GetPromptAsset(ctx, s.db, row.TenantID, projectPointer(row.ProjectID), row.AssetID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return map[string]any{"status": "unknown", "lease_until": nil}, nil
 	}

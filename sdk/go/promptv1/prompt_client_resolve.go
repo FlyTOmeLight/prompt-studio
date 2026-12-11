@@ -133,7 +133,11 @@ func (opt resolveOptions) resolveFallback(req ResolveRequest, cause error) (*Res
 }
 
 func validateRequest(req ResolveRequest) error {
-	for _, id := range []string{req.TenantID, req.ProjectID, req.AssetID} {
+	ids := []string{req.TenantID, req.AssetID}
+	if req.ProjectID != "" {
+		ids = append(ids, req.ProjectID)
+	}
+	for _, id := range ids {
 		if id == "" || id == "." || id == ".." || strings.TrimSpace(id) != id || !utf8.ValidString(id) ||
 			utf8.RuneCountInString(
 				id,
@@ -242,8 +246,12 @@ func canFallback(err error) bool {
 func (c *Client) fetch(ctx context.Context, req ResolveRequest) ([]byte, ProjectVersion, error) {
 	var version ProjectVersion
 	request := c.request().SetContext(ctx).SetHeader("Accept", "application/json").
-		SetPathParams(map[string]string{"tid": req.TenantID, "pid": req.ProjectID, "id": req.AssetID}).
+		SetHeader(constants.HeaderTenantID, req.TenantID).
+		SetPathParam("id", req.AssetID).
 		SetResponseDoNotParse(true)
+	if req.ProjectID != "" {
+		request.SetHeader(constants.HeaderProjectID, req.ProjectID)
+	}
 	if req.Alias != "" {
 		request.SetQueryParam("alias", req.Alias)
 	} else {
@@ -260,7 +268,7 @@ func (c *Client) fetch(ctx context.Context, req ResolveRequest) ([]byte, Project
 		prop = propagation.TraceContext{}
 	}
 	prop.Inject(ctx, propagation.HeaderCarrier(request.Header))
-	response, err := request.Get("/v1/tenants/{tid}/projects/{pid}/prompts/{id}/resolve")
+	response, err := request.Get("/v1/prompts/{id}/resolve")
 	if err != nil || response == nil || response.RawResponse == nil {
 		err = sdk.Complete(response, err)
 		if err == nil {

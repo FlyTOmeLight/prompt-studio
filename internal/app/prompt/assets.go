@@ -39,8 +39,11 @@ func artifactType(kind string) string {
 }
 
 func artifactURI(a *table.PromptAsset) string {
-	return "artifact://" + url.PathEscape(a.TenantID) + "/projects/" + url.PathEscape(*a.ProjectID) +
-		"/artifacts/" + artifactType(a.Kind) + "/" + url.PathEscape(a.ArtifactID)
+	scope := "artifact://" + url.PathEscape(a.TenantID)
+	if a.ProjectID != nil {
+		scope += "/projects/" + url.PathEscape(*a.ProjectID)
+	}
+	return scope + "/artifacts/" + artifactType(a.Kind) + "/" + url.PathEscape(a.ArtifactID)
 }
 
 func assetView(a *table.PromptAsset) *promptv1.AssetResponse {
@@ -74,13 +77,14 @@ func digest(value any) (string, error) {
 }
 
 func (s *Service) assetScope(r *request) *gorm.DB {
-	return s.db.WithContext(r.ctx).Model(&table.PromptAsset{}).
-		Where("tenant_id = ? AND project_id = ?", r.identity.TenantID, r.identity.ProjectID)
+	return table.ScopePromptAssets(s.db.WithContext(r.ctx).Model(&table.PromptAsset{}),
+		r.identity.TenantID, projectPointer(r.identity.ProjectID))
 }
 
 func assetDBError(err error) error {
 	var pg *pgconn.PgError
-	if errors.As(err, &pg) && pg.ConstraintName == "uk_prompt_assets_project_name" {
+	if errors.As(err, &pg) &&
+		(pg.ConstraintName == "uk_prompt_assets_project_name" || pg.ConstraintName == "uk_prompt_assets_tenant_name") {
 		return failure(409, "ResourceAlreadyExists", "Asset name already exists")
 	}
 	return err
@@ -128,7 +132,7 @@ func (s *Service) createAsset(r *request, input promptv1.CreateAssetRequest) (*p
 	id[6] = (id[6] & 0x0f) | 0x80
 	id[8] = (id[8] & 0x3f) | 0x80
 	row := table.PromptAsset{
-		ID: id, TenantID: r.identity.TenantID, ProjectID: &r.identity.ProjectID,
+		ID: id, TenantID: r.identity.TenantID, ProjectID: projectPointer(r.identity.ProjectID),
 		Kind: input.Kind, PromptType: promptType, Name: input.Name, Description: input.Description,
 		ProdRequireAdmin: input.ProdRequireAdmin, LabelsJSON: input.Labels,
 	}
@@ -148,7 +152,10 @@ func (s *Service) createAsset(r *request, input promptv1.CreateAssetRequest) (*p
 		return nil, artifactError(err)
 	}
 	if remote.ID == "" || remote.Name != id.String() || remote.TenantID != row.TenantID ||
-		remote.ProjectID == nil || *remote.ProjectID != *row.ProjectID || remote.Type != artifactType(row.Kind) {
+		!sameProject(
+			remote.ProjectID,
+			r.identity.ProjectID,
+		) || remote.UserID != nil || remote.Type != artifactType(row.Kind) {
 		return nil, failure(503, "ArtifactStoreUnavailable", "Artifact Store returned an invalid asset")
 	}
 	row.ArtifactID = remote.ID
@@ -208,7 +215,7 @@ func (s *Service) createAsset(r *request, input promptv1.CreateAssetRequest) (*p
 
 func existingCreate(db *gorm.DB, row *table.PromptAsset) (*table.PromptAsset, error) {
 	var existing table.PromptAsset
-	scope := db.Where("tenant_id = ? AND project_id = ?", row.TenantID, *row.ProjectID).Session(&gorm.Session{})
+	scope := table.ScopePromptAssets(db, row.TenantID, row.ProjectID).Session(&gorm.Session{})
 	if err := scope.Take(&existing, "id = ?", row.ID).Error; err == nil {
 		return &existing, nil
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -390,7 +397,13 @@ func (s *Service) archiveAsset(r *request) (*promptv1.AssetResponse, error) {
 		}()
 
 		var err error
-		row, err = table.GetPromptAsset(r.ctx, conn, r.identity.TenantID, &r.identity.ProjectID, r.asset.ID)
+		row, err = table.GetPromptAsset(
+			r.ctx,
+			conn,
+			r.identity.TenantID,
+			projectPointer(r.identity.ProjectID),
+			r.asset.ID,
+		)
 		if err != nil || row.ArchivedAt != nil {
 			return err
 		}

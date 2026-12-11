@@ -100,8 +100,8 @@ flowchart TB
 
 | `artifact-go` Type | 定位 | 复用范围 | 关键规则 |
 | :--- | :--- | :--- | :--- |
-| **`prompt-snippet`** | 可复用的纯静态公共段落（安全规范、输出格式、代码审查清单） | 项目级共享（M1）；租户级跨项目共享（`ProjectID=nil`，M2） | 不能单独上线；纯静态文本、禁止嵌套；仅允许被同项目（M2 含同租户共享）引用，禁止跨项目引用 |
-| **`prompt`** | 可独立验证、发布与挂载的正式 Prompt | 项目级共享（支持多人 Draft 编辑） | 正文用 `{{> 局部名}}` 引用固定版本片段 + 强类型 `variablesSchema` + 编译期静态展开 `compiledTemplate` / `compiledMessages` |
+| **`prompt-snippet`** | 可复用的纯静态公共段落（安全规范、输出格式、代码审查清单） | 项目级或租户级共享（`ProjectID=nil` 表示租户级） | 不能单独上线；纯静态文本、禁止嵌套；项目级片段供同项目引用，租户级片段供同租户的 Prompt 引用 |
+| **`prompt`** | 可独立验证、发布与挂载的正式 Prompt | 项目级或租户级共享（支持多人 Draft 编辑） | 正文用 `{{> 局部名}}` 引用固定版本片段 + 强类型 `variablesSchema` + 编译期静态展开 `compiledTemplate` / `compiledMessages` |
 
 ### 3.1 `prompt-snippet` 不可变载荷（`prompt-snippet/v1`）
 
@@ -191,7 +191,7 @@ flowchart TB
    - Prompt Studio 主服务、`agentic-kit-api` 与 `sdk/go/promptv1` 直接引用该子模块（不会因为 M2/M3 `prompt-studio` 依赖 `agentic-kit-api` 而形成 Go 模块循环依赖）；同时提供跨语言 Golden 测试向量，供 Python SDK 对齐。
 2. **内联片段引用（`{{> alias}}`）的 5 条硬规则**：
    - **语法**：变量占位符匹配 `{{\s*[A-Za-z_][A-Za-z0-9_]{0,63}\s*}}`；片段引用匹配 `{{>\s*[A-Za-z_][A-Za-z0-9_]{0,63}\s*}}`。
-   - **跨项目隔离**：M1 中 `snippets[alias].artifactURI` **仅允许指向同项目的项目级片段**（M2 开启租户级共享后允许同租户共享片段），引用其他项目的片段直接返回 `400 SnippetReferenceInvalid`。
+   - **跨作用域引用**：租户级 Prompt 仅可引用同租户的租户级 Snippet。项目级 Prompt 可引用同项目的 Snippet 或同租户的租户级 Snippet。跨租户或引用其他项目的 Snippet 返回 `400 SnippetReferenceInvalid`。
    - **发布锁不可变版本**：`snippets[alias].artifactURI` 必须是不可变 `/versions/...` URI（禁止绑别名），且目标 `snippet` 处于 `ready` 且未归档（已有历史版本不受后续归档影响）。
    - **禁止嵌套与隐式变量**：`prompt-snippet` 严禁包含 `{{> ...}}` 与 `{{变量}}`（纯静态、最多展开 1 层）；编译时原样内联片段正文，不做反转义。
    - **双向核对**：编译时校验正文中每个 `{{> alias}}` 都在 `snippets` 中声明，且没有多余的未引用声明。
@@ -207,13 +207,13 @@ flowchart TB
    - **从已有版本创建草稿**：由 Prompt Studio 读取该版本中的源码字段（`body` / `snippets` / `variablesSchema` / `outputSchema` / `recommendedModel`）后调 `CreateDraft(payload)` 创建草稿，**不使用 `artifact-go` 原生 `SourceVersionID`**（避免把 `compiledTemplate`、`contentDigest` 等发布期字段拷回草稿）。草稿创建人信息存入草稿 `annotations.createdBy`。
    - **发布流程**（`POST .../versions`）：
      1. 按 `(draftID, expectedDraftRevision)` 读取草稿并核对修订号（不一致返回 `409`）；
-     2. 在内存执行 `pkg/promptspec` 静态校验、校验所有引用片段属于同租户共享或同项目（读租户级片段先验租户 `AccessRead`，再构造全新共享身份 `RequestIdentity{TenantID, ProjectID: nil, ResourceUserID: nil}` 调 `Resolve`），展开生成完整不可变载荷；
+     2. 在内存执行 `pkg/promptspec` 静态校验、校验所有引用片段属于同租户共享或同项目（按片段 URI 选择作用域，项目级 Prompt 读取租户级片段前由 Prompt Studio 校验租户读权限，再用省略项目 ID 的共享身份调用 Artifact Store `Resolve`），展开生成完整不可变载荷；
      3. 用绑定操作键与编译输入的固定 `requestKey` 调用 `artifact-go` `CreateVersion`（**传 `payload`、不传 `draftID`**，`Protected: true`）；
      4. 远端成功后，在**一个本地 PostgreSQL 事务**里幂等写入 `prompt_dependencies` 并按 `sequence` 单调更新 `prompt_assets.latest_version = GREATEST(latest_version, sequence)`；同时支持在查询版本列表/依赖或周期任务中按 `artifact-go` 版本列表补齐因进程崩溃遗漏的本地依赖与 `latest_version`；
      5. 若 `deleteDraftAfterPublish == true`，最后以原 `expectedDraftRevision` 调用 `DeleteDraft`；若期间有并发新编辑返回 `409`，保留新草稿且不回滚已发布版本（返回 `draftRetained: true`）。
 6. **归档与依赖查询规则**：
    - 归档不可逆，归档后新建草稿和发版返回 `409 ArtifactArchived`；对 `snippet` 仅阻止新版本再引用，历史版本仍可读；对 `prompt` 已有 `production` 别名继续生效供存量读取，不再允许新建草稿或发新版本。
-   - `GET .../dependents` 返回顶层拆分为 **`activeItems`**（当前活跃别名指向的版本正在引用，反映线上真实受影响范围）与 **`historicalItems`**（仅历史版本引用），条目内列出 `aliases`；当前别名指向优先从本地最近一条 `succeeded` 审计推算（避免 `3N` 次 `GetAlias` 风暴）；查租户级 `snippet` 时，对每个宿主项目逐项校验调用方 `AccessRead` 并裁剪无权项目条目。
+   - `GET .../dependents` 返回顶层拆分为 **`activeItems`**（当前活跃别名指向的版本正在引用，反映线上真实受影响范围）与 **`historicalItems`**（仅历史版本引用），条目内列出 `aliases`；当前别名指向优先从本地最近一条 `succeeded` 审计推算（避免 `3N` 次 `GetAlias` 风暴）；查租户级 Snippet 时直接纳入租户级宿主，对每个宿主项目去重后校验调用方 `AccessRead` 并裁剪无权项目条目；查项目级 Snippet 时只查询同项目宿主。
 
 ---
 
@@ -228,7 +228,7 @@ flowchart TB
    type PromptSpec struct {
        // Inline 与 ArtifactURI 二选一互斥（validate.go 强校验）：
        Inline      string         `json:"inline,omitempty"`      // 简单/测试 Agent 直接内联纯文本系统提示词
-       ArtifactURI string         `json:"artifactURI,omitempty"` // 引用 artifact-go 项目级 prompt：仅允许 /versions/{id} 或 /aliases/{staging|preview|production}，禁止 aliases/latest
+       ArtifactURI string         `json:"artifactURI,omitempty"` // 引用 artifact-go 租户级或项目级 prompt：仅允许 /versions/{id} 或 /aliases/{staging|preview|production}，禁止 aliases/latest
        Defaults    map[string]any `json:"defaults,omitempty"`    // 仅 ArtifactURI 模式可用：Agent 级静态默认变量
    }
 
@@ -237,7 +237,7 @@ flowchart TB
        Prompt PromptSpec `json:"prompt"`
    }
    ```
-   - **发布期前置校验**：在 `agentic-kit-api/internal/app/agent/service.go` 执行 `PublishAgent` 时，额外校验 `Prompt.ArtifactURI` 属于当前 Agent 所属项目（空项目直接拒绝）、并试解析一次确认 `promptType == "text"`，把配置错误提前拦在发布期。
+   - **发布期前置校验**：在 `agentic-kit-api/internal/app/agent/service.go` 执行 `PublishAgent` 时，额外校验 `Prompt.ArtifactURI` 属于当前 Agent 所属项目或同租户共享作用域（按作用域独立校验对应读权限）、并试解析一次确认 `promptType == "text"`，把配置错误提前拦在发布期。
 2. **Run 提交入参、多轮变量与子 Agent 变量规则**：
    - `SendMessageRequest`（`POST /v1/sessions/{id}/messages`）与 `ExecutionSpec`（`POST /internal/v1/executions`）均新增可选字段：
      - `PromptVariables map[string]any`（主 Agent 运行时变量）；
@@ -246,7 +246,7 @@ flowchart TB
    - `chatRequestHash` 与 `applicationRequestHash` 对**原始请求输入**（含 `PromptVariables`、`SubAgentPromptVariables` 和原始 `AgentVersion`）规范化算 SHA-256，并在任何远端请求前先走 `s.replay`。
 3. **提交期事务外单次解析、权限隔离缓存与冻结**：
    - **Step 0**：先走 `s.replay`，命中直接返回原 Run。
-   - **Step 1 — 安全缓存与作用域校验**：先校验请求具备当前非空 `(tenantID, projectID)` 的项目读权限，且 `ArtifactURI` 属于同一 `(tenantID, projectID)`（子 Agent 的 `prompt` 亦须与当前会话同项目）。若为不可变 `/versions/...`，以 **`(tenantID, projectID, versionURI)` 为键**查进程内永久 LRU 缓存；未命中或指向固定环境别名时，以项目共享身份（`withScopeIdentity(..., shared=true)`）单次调用 `artifact-go` `Resolve`（别名可选配短 TTL `stale-if-error` 应急缓存），校验 `Artifact.Type == "prompt"`、`Version.State == "ready"`、`Payload.PromptType == "text"`。
+   - **Step 1 — 安全缓存与作用域校验**：校验 `ArtifactURI` 属于当前 `(tenantID, projectID)` 或同租户共享作用域（`projectID == ""`），并按实际作用域分别校验对应的项目读权限或租户读权限（不互相替代）。若为不可变 `/versions/...`，以 **`(tenantID, projectID, versionURI)` 为键**（租户级 `projectID == ""`）查进程内永久 LRU 缓存；未命中或指向固定环境别名时，以对应作用域共享身份（`withScopeIdentity(..., shared=true)`，租户级置 `ProjectID=nil`）单次调用 `artifact-go` `Resolve`，校验 `Artifact.Type == "prompt"`、`Version.State == "ready"`、`Payload.PromptType == "text"`。
    - **Step 2**：调用共享包 `pkg/promptspec` 合并变量、校验 Schema 并渲染产出最终系统提示词（失败直接 `400`，不进 DB 事务、不占幂等键）。
    - **Step 3 — 冻结进 `Spec`、`ContextSnapshot` 与 `durable_run`**：
      - 渲染后的最终文本经 `SubmissionFacts.SystemInstruction` 写入 `Spec.SystemPrompt` → 由现有 `freezeContextMaterials` 写入 `FrozenMaterials.SystemInstruction`；
@@ -319,7 +319,7 @@ flowchart TB
 ### 5.1 两道确定性强制校验与兼容预览接口
 
 1. **发版校验（Draft → 不可变版本，毫秒级）**：
-   - `mustache-strict/v1` 词法合法、变量与 `variablesSchema` 双向核对（含所有 `default` 值合法性）、`text` 禁止 `outputSchema`、`{{> snippet}}` 均指向同项目（M2 含同租户共享）的 `ready` 且未归档不可变 `/versions/...` 且无嵌套；
+   - `mustache-strict/v1` 词法合法、变量与 `variablesSchema` 双向核对（含所有 `default` 值合法性）、`text` 禁止 `outputSchema`、`{{> snippet}}` 均指向允许作用域内（项目级 Prompt 可引用同项目或同租户共享 Snippet；租户级 Prompt 仅可引用同租户共享 Snippet）的 `ready` 且未归档不可变 `/versions/...` 且无嵌套；
    - **高置信密钥硬拦截**：内置零外部依赖的高置信凭据正则（PEM 私钥块、`ftk_`、`sk-`、`AKIA`、常见 Bearer 密钥模式），不做易误伤示例文本的宽泛中文 PII 拦截；
    - **长度上限**：展开后正文 ≤ **128 KiB**（且整体载荷 ≤ `artifact-go` 256 KiB 上限），不引入分词器依赖。
 2. **切换前兼容检查（`production` 的 `promote` 与 `rollback` 均执行，毫秒级）**：
@@ -372,10 +372,10 @@ Prompt Studio 独占 PostgreSQL Schema，遵循 `FlyTOmeLight/server-go`（`v0.1
 
 | 表名 | 职责 | 关键字段、索引与约束 |
 | :--- | :--- | :--- |
-| **`prompt_assets`** | 目录索引与保护开关 | `id`, `tenant_id`, `project_id`（`NULL`=租户级 `snippet`）, `kind` (`snippet`/`prompt`), `prompt_type`, `name`, `description`, `artifact_id`（唯一索引）, `latest_version`, `prod_require_admin` (`bool`, default `false`), `prod_require_eval` (`bool`, default `false`, M1 禁开), `labels_json`, `archived_at`, `created_at`, `updated_at`；部分唯一索引分别约束租户级 `(tenant_id, kind, LOWER(name)) WHERE project_id IS NULL` 与项目级 `(tenant_id, project_id, kind, LOWER(name)) WHERE project_id IS NOT NULL` |
+| **`prompt_assets`** | 目录索引与保护开关 | `id`, `tenant_id`, `project_id`（`NULL` 表示租户级资产）, `kind` (`snippet`/`prompt`), `prompt_type`, `name`, `description`, `artifact_id`（唯一索引）, `latest_version`, `prod_require_admin` (`bool`, default `false`), `prod_require_eval` (`bool`, default `false`, M1 禁开), `labels_json`, `archived_at`, `created_at`, `updated_at`；部分唯一索引分别约束租户级 `(tenant_id, kind, LOWER(name)) WHERE project_id IS NULL` 与项目级 `(tenant_id, project_id, kind, LOWER(name)) WHERE project_id IS NOT NULL` |
 | **`prompt_dependencies`** | 片段反向依赖索引 | `tenant_id`, `prompt_asset_id`, `prompt_version`, `snippet_asset_id`, `snippet_alias`, `snippet_version_uri`, `created_at`；唯一键 `(tenant_id, prompt_asset_id, prompt_version, snippet_alias)`；索引 `(tenant_id, snippet_asset_id)` |
 | **`prompt_eval_runs`** | 版本评测对比记录 | `id`, `tenant_id`, `project_id`, `asset_id`, `version_number`, `version_uri`, `baseline_version_uri`, `dataset_uri`, `source` (`golden_set`/`session_replay`/`agent_eval`), `status` (`running`/`passed`/`failed`/`error`/`insufficient_evidence`), `summary_json`, `report_uri`, `created_by`, `created_at`, `finished_at` |
-| **`prompt_release_audits`** | 带租约的发布状态与不可变审计 | `id`, `tenant_id`, `project_id`, `asset_id`, `alias`, `action` (`promote`/`rollback`/`agent_canary_start`/`agent_canary_adjust`/`agent_canary_promote`/`agent_canary_rollback`), `status` (`pending`/`succeeded`/`failed`/`unknown`), `lease_until`, `from_version`, `from_alias_revision`, `to_version`, `to_alias_revision`, `target_agent_id`, `canary_weight`, `force`, `reason`, `eval_run_id`, `actor_id`, `request_key`（存 `hash(actorID, path, idempotencyKey)`）, `request_fingerprint`, `created_at`, `resolved_at`；唯一约束 `(tenant_id, project_id, request_key)`；部分唯一索引 `(asset_id, alias) WHERE status IN ('pending', 'unknown')` 串行化未决操作 |
+| **`prompt_release_audits`** | 带租约的发布状态与不可变审计 | `id`, `tenant_id`, `project_id`, `asset_id`, `alias`, `action` (`promote`/`rollback`/`agent_canary_start`/`agent_canary_adjust`/`agent_canary_promote`/`agent_canary_rollback`), `status` (`pending`/`succeeded`/`failed`/`unknown`), `lease_until`, `from_version`, `from_alias_revision`, `to_version`, `to_alias_revision`, `target_agent_id`, `canary_weight`, `force`, `reason`, `eval_run_id`, `actor_id`, `request_key`（存 `hash(actorID, scopedPath, idempotencyKey)`）, `request_fingerprint`, `created_at`, `resolved_at`；唯一约束 `(tenant_id, project_id, request_key)`；部分唯一索引 `(asset_id, alias) WHERE status IN ('pending', 'unknown')` 串行化未决操作 |
 
 ---
 
@@ -384,59 +384,43 @@ Prompt Studio 独占 PostgreSQL Schema，遵循 `FlyTOmeLight/server-go`（`v0.1
 ### 8.1 路由分组与鉴权、错误及幂等约定
 
 - **鉴权与错误统一**：Prompt Studio 在外层薄包装 `forge-tenant-api` 鉴权错误，将全站错误统一为扁平结构 `{code, message, requestId, details?}`，同时原样保留上游精确错误码（如 `ACCESS_DENIED`、`SCOPE_REQUIRED`、`INVALID_SCOPE`、`SCOPE_NOT_FOUND`、`AMBIGUOUS_IDENTITY_PROOF`）。
-- **幂等机制（不引入 Redis）**：Prompt Studio **不依赖 Redis**，不挂载 `server-go` `idempotence/redisstore`；所有变更接口在应用层强制校验 `Idempotency-Key` 非空：
-  - 创建资产、草稿编辑、发版、归档统一派生稳定 `requestKey = hash(actorID, path, idempotencyKey)` 透传给 `artifact-go` 原生幂等；
-  - `promote` / `rollback` / `resolve audit` 由本地 PostgreSQL `prompt_release_audits` 唯一索引 `(tenant_id, project_id, request_key)` 提供持久化幂等。
+- **幂等机制**。创建资产、创建或更新草稿、发版、切换或回滚别名、人工关闭审计要求 `Idempotency-Key`。请求键由调用方、含作用域的路径及幂等键派生，项目级请求保留切换路由前的计算结果。发布审计由 PostgreSQL 唯一索引 `(tenant_id, project_id, request_key)` 保证幂等，租户级记录的 `project_id` 为空字符串。
 - `RunMode="release"` 开启 `AdminListen` 隔离 `/metrics` 与 `pprof`。
 
-#### A. 租户级共享片段路由组（`RequireTenant: true`，全部 `[M2]`）
-> M1 表结构（`prompt_assets.project_id` 可空与双部分唯一索引）已预留支持，零返工；路由与跨项目依赖裁剪在 M2 开启。
-- `POST /v1/tenants/:tid/snippets`（`TenantAction: AccessWrite`，仅租户 `admin`）
-- `GET /v1/tenants/:tid/snippets`、`GET /v1/tenants/:tid/snippets/:id`、`PATCH /v1/tenants/:tid/snippets/:id`
-- `POST/GET/PUT/DELETE /v1/tenants/:tid/snippets/:id/drafts[/:draftID]`（`AccessWrite`/`AccessRead`）
-- `POST/GET /v1/tenants/:tid/snippets/:id/versions[/:number]`（`AccessWrite`/`AccessRead`）
-- `GET /v1/tenants/:tid/snippets/:id/dependents`（`AccessRead`，按调用方宿主项目权限逐项裁剪，区分 `activeItems` 与 `historicalItems`）
-- `POST /v1/tenants/:tid/snippets/:id/archive`（`TenantAction: AccessManage`）
+#### 资产、草稿、版本与发布
 
-#### B. 项目级资产、调试与发布路由组（前缀 `/v1/tenants/:tid/projects/:pid`，`Action: AccessRead | AccessWrite | AccessManage`）
-- **项目级片段与 Prompt `[M1]`**：
-  - `POST/GET .../prompts`（`kind=snippet|prompt`）、`GET/PATCH .../prompts/:id`、`POST .../prompts/:id/archive`（`AccessManage`）
-  - `POST/GET/PUT/DELETE .../prompts/:id/drafts[/:draftID]`（`AccessWrite`/`AccessRead`）
-  - `POST/GET .../prompts/:id/versions[/:number]`（`AccessWrite`/`AccessRead`；执行 3.3 两步编译发布流）
-  - `GET .../prompts/:id/dependents`（`AccessRead`）
-  - `POST .../prompts/:id/render`（`AccessRead`，纯渲染 + Schema 校验预览）
-  - `POST .../prompts/:id/resolve`（`AccessRead`，供非 Agent SDK 只读解析固定版本或 `staging`/`preview`/`production` 环境别名）
-- **环境别名切换、兼容预览、回滚与审计 `[M1]`**：
-  - `GET .../prompts/:id/aliases`（`AccessRead`，查 `staging` / `preview` / `production` 当前指向）
-  - `POST .../prompts/:id/aliases/:alias/compatibility`（`AccessRead`，确认页只读兼容预览，返回 `compatible`、`breakingChanges`、`warnings`）
-  - `POST .../prompts/:id/aliases/:alias/promote` 与 `POST .../prompts/:id/aliases/:alias/rollback`（共用权限、兼容检查与带租约状态审计）
-  - `GET .../prompts/:id/audits`（`AccessRead`）
-  - `POST .../prompts/:id/audits/:auditID/resolve`（`AccessManage`，人工核实后关闭 `unknown` 审计）
-- **调试、回放、评测、灰度联动与监控 `[M2 / M3]`**：
-  - `[M2]` `POST .../playground/run`、`POST .../prompts/:id/versions/:number/evals/golden`、`GET .../prompts/:id/versions/:number/evals`
-  - `[M2]` `POST .../prompts/:id/agent-rollout`、`GET .../prompts/:id/metrics`
-  - `[M3]` `POST .../replays/fork`、`POST .../improver/runs`
+所有操作位于 `/v1/prompts`，必须传入 `x-forge-tenant-id`。省略 `x-forge-project-id` 时以 `TenantAction` 校验租户权限，传入有效项目 ID 时以 `Action` 校验项目权限。空值或重复作用域头返回 `400 INVALID_SCOPE`，缺少租户头返回 `400 SCOPE_REQUIRED`。资产 ID 只能在选定的作用域内访问。
 
-#### C. 内部服务评测结果回写路由 `[M3]`（`MiddlewareServiceAuth` + `ServiceAllowlist` + 资产范围校验）
-- `POST /internal/v1/tenants/:tid/projects/:pid/prompts/:assetID/versions/:number/evals`
+- `POST/GET /v1/prompts` 创建或列出 Prompt 与 Snippet，`GET/PATCH /v1/prompts/:id` 读取或更新资产，`POST /v1/prompts/:id/archive` 归档资产（`AccessManage`）。
+- `POST/GET /v1/prompts/:id/drafts` 创建或列出草稿，`GET/PUT/DELETE /v1/prompts/:id/drafts/:draftID` 读取、更新或删除草稿。
+- `POST/GET /v1/prompts/:id/versions` 发布或列出不可变版本，`GET /v1/prompts/:id/versions/:number` 读取指定版本。
+- `GET /v1/prompts/:id/dependents` 查询 Snippet 的活跃与历史依赖。
+- `POST /v1/prompts/:id/render` 校验变量并渲染预览，`GET/POST /v1/prompts/:id/resolve` 解析固定版本或环境别名。
+- `GET /v1/prompts/:id/aliases` 读取 `staging`、`preview`、`production`。
+- `POST /v1/prompts/:id/aliases/:alias/compatibility` 检查兼容性，`POST /v1/prompts/:id/aliases/:alias/promote` 与 `POST /v1/prompts/:id/aliases/:alias/rollback` 切换或回滚别名。
+- `GET /v1/prompts/:id/audits` 查询审计，`POST /v1/prompts/:id/audits/:auditID/resolve` 人工关闭 `unknown` 审计（`AccessManage`）。
+
+#### 规划中的调试、评测和回放接口
+
+- M2 规划 `POST /v1/playground/run`、`POST /v1/prompts/:id/versions/:number/evals/golden`、`GET /v1/prompts/:id/versions/:number/evals`、`POST /v1/prompts/:id/agent-rollout`、`GET /v1/prompts/:id/metrics`。
+- M3 规划 `POST /v1/replays/fork`、`POST /v1/improver/runs`，以及由 `MiddlewareServiceAuth`、`ServiceAllowlist` 与资产范围校验保护的内部评测结果回写接口。
 
 ### 8.2 轻量无状态 SDK（Go SDK `[M1]`，Python SDK / 磁盘快照 / Webhook 失效 `[M2]`）
 
+Go SDK 使用 `GET /v1/prompts/{id}/resolve`。填写 `TenantID` 和 `AssetID`，`ProjectID` 留空时解析租户级 Prompt。
+
 ```go
-// Go SDK（sdk/go/promptv1，M1 随后端同步交付：/resolve + 内存 SWR 缓存 + WithFallback + Render + OTel）
-p, err := client.Resolve(ctx, promptsdk.ResolveRef{
-    TenantID: "t_acme", ProjectID: "p_kefu", AssetID: "ast_kefu", Alias: "production",
-}, promptsdk.WithFallback(fallbackChatPrompt)) // 冷启动断网时 100% 应急可用
-// 内部策略：
-// 1) [M1] 环境别名采用内存 Stale-While-Revalidate（默认 TTL 60s：过期立即返回旧缓存 + 后台异步刷新，不拖慢接口响应）；
-// 2) [M1] 不可变版本按 (tenantID, projectID, versionURI) 键控永久内存缓存；
-// 3) [M2] 补充本地磁盘快照持久化、Python SDK，以及订阅发布 Webhook 实现缓存主动失效。
-messages, err := p.RenderChat(
-    map[string]any{"product": "Acme", "tier": "vip", "question": userText},
-    promptsdk.WithPlaceholder("conversation_history", historyMsgs),
-)
-// 如 Prompt 定义了 outputSchema，可通过 p.OutputSchema() 传给模型 response_format
-promptotel.AnnotateSpan(ctx, p.Manifest())
+p, err := client.Resolve(ctx, promptv1.ResolveRequest{
+    TenantID: "t_acme", AssetID: assetID, Alias: "production",
+}, promptv1.WithFallback(fallbackChatPrompt))
+if err != nil {
+    return err
+}
+messages, manifest, err := p.RenderChat(ctx, nil, map[string]any{
+    "product": "Acme", "tier": "vip", "question": userText,
+}, map[string][]promptspec.RenderedMessage{
+    "conversation_history": historyMsgs,
+})
 ```
 
 ---
@@ -445,15 +429,12 @@ promptotel.AnnotateSpan(ctx, p.Manifest())
 
 | 阶段 | 核心目标 | 跨仓精确增量 | 关键里程碑验收 |
 | :--- | :--- | :--- | :--- |
-| **M1：双线资产底座 + `pkg/promptspec` 子模块 + 极薄 Go SDK + `agentic-kit-api` 冻结** | 同时打通 **Agent 线（`text`）** 与 **非 Agent 线（`chat` + `outputSchema` + `/resolve` + 极薄 Go SDK `sdk/go/promptv1`）**；聚焦项目级 `prompt` 与项目级 `snippet`（表结构预留租户级可空，不引 Redis）；落地高置信密钥硬拦截 + 128 KiB 长度上限 + 兼容预览 + 带租约状态审计与 `unknown` 人工关闭；**同步在 `agentic-kit-api` 将 `AgentConfig.Prompt` 统一为 `PromptSpec` 并落地发布期前置校验、提交期冻结与 `PromptManifest`；同步升级 `agentic-kit-worker` 依赖并配套发布**；前端工作台独立并行推进 | 1. 新建 `prompt-studio`（独立子模块 `pkg/promptspec/go.mod` + `server-go` 骨架 + `schema.Init` + M1 项目级 API + 极薄 Go SDK `sdk/go/promptv1`）<br>2. `agentic-kit-api` 完整改动见 [docs/m1-agentic-kit-api-spec.md](m1-agentic-kit-api-spec.md)<br>3. `agentic-kit-worker` 升级 `agentic-kit-api` 依赖并配套发布（零业务逻辑改动）<br>4. `artifact-go` **零代码改动**（内网隔离 + `AllowedPropagationServices` 配置） | 外部用户凭据无法访问内网 `artifact-go`；项目级 `snippet` 内联进 `prompt` 编译发布且禁止跨项目引用；高置信密钥与超长正文被拦截；并发改草稿不被误删；`aliases/latest` 被拒绝；`promote`/`rollback` 预览与拦截准确，租约过期后核对不误判且 `unknown` 可人工关闭；`agentic-kit-api`（含子 Agent 与崩溃恢复）`Spec.SystemPrompt` 非空且 100% 锁定 `PromptManifest`；非 Agent Go 业务通过 `sdk/go/promptv1` 完成 SWR 缓存、Fallback 与 `chat` 渲染 |
-| **M2：租户级共享片段 + `AgentVersion` 级原生灰度 + Playground + Golden Set + 统计 + Webhook / Python SDK** | 开启租户级跨项目共享 `snippet`（路由组 A + 跨项目 `dependents` 权限裁剪）；在 `agentic-kit-api` 落地原生 `Agent` 级会话粘性灰度（尊重现有 `owner` 模型；`LatestVersion` 解耦 + `RolloutRevision` CAS + `agent_session.pinned_agent_version` + `durable_run.routing_bucket` + 子任务/续跑复制 + `agentVersion=0` 自动路由）与有界 Prometheus 指标 + 受控只读 SQL 统计接口；在 Prompt Studio 落地联动灰度、Playground、Golden Set（开放 `prod_require_eval`）、签名 Webhook、Go SDK 磁盘快照持久化与 Python SDK | 1. `agentic-kit-api` 补 `Agent` / `AgentSession` / `durable_run` 灰度与分组字段、`PUT /v1/agents/:id/rollout`、有界指标与 `GET /internal/v1/metrics/prompts`<br>2. `agentic-kit-worker` 随依赖升级配套发布<br>3. `prompt-studio` 租户级 `snippets` + 联动灰度 + Playground + Golden Set + 发布 Webhook + Go 磁盘缓存 & Python SDK<br>4. `artifact-go` 仍**零代码改动** | 租户级安全片段跨项目引用且 `dependents` 按项目裁剪权限；Agent `owner` 一键发起 10% → 50% → 100% 粘性灰度，候选基于不可变生产版本克隆且双方锁定 Prompt 版本；Chat 多轮不跳版、`weight=0` 即刻阻断新流量、Application `agentVersion=0` 同键重试不 409；切换别名触发签名 Webhook；按版本/灰度桶统计成本与错误率准确 |
+| **M1：双线资产底座 + `pkg/promptspec` 子模块 + 极薄 Go SDK + `agentic-kit-api` 冻结** | 同时打通 **Agent 线（`text`）** 与 **非 Agent 线（`chat` + `outputSchema` + `/resolve` + 极薄 Go SDK `sdk/go/promptv1`）**；支持租户级与项目级 `prompt` 和 `snippet`；落地高置信密钥硬拦截 + 128 KiB 长度上限 + 兼容预览 + 带租约状态审计与 `unknown` 人工关闭；**同步在 `agentic-kit-api` 将 `AgentConfig.Prompt` 统一为 `PromptSpec` 并落地发布期前置校验、提交期冻结与 `PromptManifest`；同步升级 `agentic-kit-worker` 依赖并配套发布**；前端工作台独立并行推进 | 1. 新建 `prompt-studio`（独立子模块 `pkg/promptspec/go.mod` + `server-go` 骨架 + `schema.Init` + M1 统一作用域 API + 极薄 Go SDK `sdk/go/promptv1`）<br>2. `agentic-kit-api` 完整改动见 [docs/m1-agentic-kit-api-spec.md](m1-agentic-kit-api-spec.md)<br>3. `agentic-kit-worker` 升级 `agentic-kit-api` 依赖并配套发布（零业务逻辑改动）<br>4. `artifact-go` **零代码改动**（内网隔离 + `AllowedPropagationServices` 配置） | 外部用户凭据无法访问内网 `artifact-go`；项目级 Prompt 可内联同项目或同租户共享的 Snippet，租户级 Snippet 依赖按宿主项目权限过滤；高置信密钥与超长正文被拦截；并发改草稿不被误删；`aliases/latest` 被拒绝；`promote`/`rollback` 预览与拦截准确，租约过期后核对不误判且 `unknown` 可人工关闭；`agentic-kit-api`（含子 Agent 与崩溃恢复）`Spec.SystemPrompt` 非空且 100% 锁定 `PromptManifest`；非 Agent Go 业务通过 `sdk/go/promptv1` 完成 SWR 缓存、Fallback 与 `chat` 渲染 |
+| **M2：`AgentVersion` 级原生灰度 + Playground + Golden Set + 统计 + Webhook / Python SDK** | 在 `agentic-kit-api` 落地原生 `Agent` 级会话粘性灰度（尊重现有 `owner` 模型；`LatestVersion` 解耦 + `RolloutRevision` CAS + `agent_session.pinned_agent_version` + `durable_run.routing_bucket` + 子任务/续跑复制 + `agentVersion=0` 自动路由）与有界 Prometheus 指标 + 受控只读 SQL 统计接口；在 Prompt Studio 落地联动灰度、Playground、Golden Set（开放 `prod_require_eval`）、签名 Webhook、Go SDK 磁盘快照持久化与 Python SDK | 1. `agentic-kit-api` 补 `Agent` / `AgentSession` / `durable_run` 灰度与分组字段、`PUT /v1/agents/:id/rollout`、有界指标与 `GET /internal/v1/metrics/prompts`<br>2. `agentic-kit-worker` 随依赖升级配套发布<br>3. `prompt-studio` 联动灰度 + Playground + Golden Set + 发布 Webhook + Go 磁盘缓存 & Python SDK<br>4. `artifact-go` 仍**零代码改动** | Agent `owner` 一键发起 10% → 50% → 100% 粘性灰度，候选基于不可变生产版本克隆且双方锁定 Prompt 版本；Chat 多轮不跳版、`weight=0` 即刻阻断新流量、Application `agentVersion=0` 同键重试不 409；切换别名触发签名 Webhook；按版本/灰度桶统计成本与错误率准确 |
 | **M3：Session Replay + 通用评测挂接 + Prompt Improver + Prompt-as-Code CLI** | 落地基于 `Session Fork` 的 Session Replay 真实多轮对比（默认禁用全部外部 HTTP/MCP 工具且子任务继承）；打通外部评测/Dataset 模块的失败样例导出与结果回写；落地 4 步编排的 Prompt Improver `Goal`；提供 `prompt-cli pull/push` 支持 Git 双向同步 | 1. `agentic-kit-api` 内部执行接口针对 forked session 新增 `promptOverride` 与 `toolGuardMode=read_only_only`；`agentic-kit-worker` 补工具执行前只读拦截与子任务继承<br>2. `prompt-studio` Session Replay + 外部评测/Dataset 联动 + Prompt Improver 编排 + `prompt-cli` | 线上失败 Session 一键分叉对比新旧 Prompt 轨迹与 USD 成本，默认阻断全部外部 HTTP/MCP 工具且子 Run 继承只读保护；Prompt Improver 完整触发首轮并按评测回执续跑，凭据仅限写 Draft；支持通过 CLI 双向同步 Git 与 Prompt Studio |
 
 ---
 
-## 10. M1 接口与改动文档及下一步
-
-M1 的详细接口与改动文档已就绪：
+## 10. M1 接口与改动文档
 1. **Prompt Studio M1 HTTP 接口定义**：[doc/openapi/m1.yaml](../doc/openapi/m1.yaml)
 2. **`agentic-kit-api` 与 `agentic-kit-worker` M1 改动细则**：[docs/m1-agentic-kit-api-spec.md](m1-agentic-kit-api-spec.md)
-3. **下一步开发起点**：先实现仓内独立零依赖子模块 `pkg/promptspec/go.mod`，并同步搭建 `prompt-studio` 的 `server-go` 项目骨架、4 张表 `schema.Init` 与极薄 Go SDK `sdk/go/promptv1`。

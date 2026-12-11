@@ -141,8 +141,8 @@ type ReleaseAudit struct {
 	// TenantID is the Forge tenant ID.
 	TenantID string `json:"tenantID"`
 
-	// ProjectID is the Forge project ID.
-	ProjectID string `json:"projectID"`
+	// ProjectID is the Forge project ID, omitted for tenant-scoped assets.
+	ProjectID string `json:"projectID,omitempty"`
 
 	// AssetID is the Prompt Studio asset ID.
 	AssetID uuid.UUID `json:"assetID"`

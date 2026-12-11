@@ -178,9 +178,10 @@ func (s *Service) listVersions(r *request, input promptv1.ListVersionsRequest) (
 	return &out, nil
 }
 
-func (s *Service) snippetAsset(r *request, artifactID string) (*table.PromptAsset, error) {
+func (s *Service) snippetAsset(r *request, uri promptspec.ArtifactURI) (*table.PromptAsset, error) {
 	var a table.PromptAsset
-	err := s.assetScope(r).Where("kind = ? AND artifact_id = ?", kindSnippet, artifactID).Take(&a).Error
+	err := table.ScopePromptAssets(s.db.WithContext(r.ctx), r.identity.TenantID, projectPointer(uri.ProjectID)).
+		Where("kind = ? AND artifact_id = ?", kindSnippet, uri.ArtifactID).Take(&a).Error
 	return &a, err
 }
 
@@ -198,15 +199,30 @@ func (s *Service) compile(r *request, source promptv1.DraftSource, message strin
 	sourcePrompt := *source.PromptSource
 	sourcePrompt.Snippets = maps.Clone(sourcePrompt.Snippets)
 	snippets := make(map[string]promptspec.SnippetVersionPayload, len(sourcePrompt.Snippets))
+	tenantReadVerified := r.identity.ProjectID == ""
 	for _, alias := range slices.Sorted(maps.Keys(sourcePrompt.Snippets)) {
 		ref := sourcePrompt.Snippets[alias]
 		uri, err := promptspec.ParseArtifactURI(ref.ArtifactURI)
 		if err != nil {
 			return nil, err
 		}
-		asset, err := s.snippetAsset(r, uri.ArtifactID)
+		if uri.ProjectID == "" && !tenantReadVerified {
+			allowed, err := s.canReadScope(r, "")
+			if err != nil {
+				return nil, err
+			}
+			if !allowed {
+				return nil, failure(403, "SnippetAccessDenied", "Referenced snippet cannot be read")
+			}
+			tenantReadVerified = true
+		}
+		asset, err := s.snippetAsset(r, uri)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, failure(400, "SnippetReferenceInvalid", "Snippet is not registered in this project")
+			return nil, failure(
+				400,
+				"SnippetReferenceInvalid",
+				"Snippet is not registered in the referenced scope",
+			)
 		}
 		if err != nil {
 			return nil, err
@@ -214,7 +230,14 @@ func (s *Service) compile(r *request, source promptv1.DraftSource, message strin
 		if asset.ArchivedAt != nil {
 			return nil, failure(409, "SnippetArchived", "Referenced snippet is archived")
 		}
-		res, err := s.artifact.Resolve(r.ctx, r.identity, &artifactv1.ResolveRequest{URI: ref.ArtifactURI})
+		snippet := *r
+		snippet.asset = asset
+		snippet.identity.ProjectID = uri.ProjectID
+		res, err := s.artifact.Resolve(
+			r.ctx,
+			snippet.identity,
+			&artifactv1.ResolveRequest{URI: ref.ArtifactURI},
+		)
 		if isMissing(err) {
 			return nil, failure(
 				400,
@@ -233,7 +256,7 @@ func (s *Service) compile(r *request, source promptv1.DraftSource, message strin
 			return nil, failure(409, "SnippetArchived", "Referenced snippet is archived")
 		}
 		if res.Artifact.ID != asset.ArtifactID || res.Artifact.TenantID != r.identity.TenantID ||
-			res.Artifact.ProjectID == nil || *res.Artifact.ProjectID != r.identity.ProjectID ||
+			!sameProject(res.Artifact.ProjectID, uri.ProjectID) ||
 			res.Artifact.Type != artifactType(
 				kindSnippet,
 			) || res.Artifact.UserID != nil || res.Version == nil ||
@@ -244,8 +267,6 @@ func (s *Service) compile(r *request, source promptv1.DraftSource, message strin
 				"Referenced snippet does not match the selected version and scope",
 			)
 		}
-		snippet := *r
-		snippet.asset = asset
 		v, err := snippet.versionView(res.Version)
 		if err != nil {
 			return nil, err
@@ -257,7 +278,10 @@ func (s *Service) compile(r *request, source promptv1.DraftSource, message strin
 		}
 	}
 	version, err := promptspec.CompilePrompt(sourcePrompt, snippets, promptspec.CompileOptions{
-		TenantID: r.identity.TenantID, ProjectID: r.identity.ProjectID, CommitMessage: message,
+		TenantID:          r.identity.TenantID,
+		ProjectID:         r.identity.ProjectID,
+		AllowTenantShared: true,
+		CommitMessage:     message,
 	})
 	if err != nil {
 		return nil, err
@@ -423,7 +447,7 @@ func (s *Service) recordVersion(r *request, version promptv1.ProjectVersion) err
 				ref.ArtifactURI,
 				r.identity.TenantID,
 				r.identity.ProjectID,
-				false,
+				true,
 			); err != nil {
 				return err
 			}
@@ -431,7 +455,7 @@ func (s *Service) recordVersion(r *request, version promptv1.ProjectVersion) err
 			if err != nil {
 				return err
 			}
-			a, err := s.snippetAsset(r, uri.ArtifactID)
+			a, err := s.snippetAsset(r, uri)
 			if err != nil {
 				return err
 			}
@@ -453,8 +477,12 @@ func (s *Service) recordVersion(r *request, version promptv1.ProjectVersion) err
 				return err
 			}
 		}
-		return tx.Model(&table.PromptAsset{}).
-			Where("id = ? AND tenant_id = ? AND project_id = ? AND latest_version < ?", r.asset.ID, r.identity.TenantID, r.identity.ProjectID, version.Number).
+		scope := table.ScopePromptAssets(
+			tx.Model(&table.PromptAsset{}),
+			r.identity.TenantID,
+			projectPointer(r.identity.ProjectID),
+		)
+		return scope.Where("id = ? AND latest_version < ?", r.asset.ID, version.Number).
 			Update("latest_version", gorm.Expr("GREATEST(latest_version, ?)", version.Number)).Error
 	})
 }

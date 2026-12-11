@@ -35,7 +35,7 @@ import (
 	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
-const assetsPath = "/v1/tenants/tenant/projects/project/prompts"
+const assetsPath = "/v1/prompts"
 
 func testDatabase(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -82,10 +82,12 @@ func testDatabase(t *testing.T) *gorm.DB {
 	return database
 }
 
-func testRouter(t *testing.T, database *gorm.DB, artifact *client.Artifact) (*Service, *core.Engine) {
+func testRouter(
+	t *testing.T, database *gorm.DB, artifact *client.Artifact, onAccess ...func(tenantv1.CheckAccessRequest),
+) (*Service, *core.Engine) {
 	t.Helper()
 	core.SetMode(core.TestMode)
-	peer := tenantPeer(t)
+	peer := tenantPeer(t, onAccess...)
 	tenant, err := tenantv1.New(
 		tenantv1.Config{Endpoint: peer.URL, ServiceAPIKey: strings.Repeat("t", 32), Timeout: time.Second},
 	)
@@ -101,6 +103,14 @@ func testRouter(t *testing.T, database *gorm.DB, artifact *client.Artifact) (*Se
 }
 
 func requestHTTP(router http.Handler, method, path, token, key string, data any) *httptest.ResponseRecorder {
+	return requestScopedHTTP(router, method, path, token, key, "project", data)
+}
+
+func requestScopedHTTP(
+	router http.Handler,
+	method, path, token, key, project string,
+	data any,
+) *httptest.ResponseRecorder {
 	var body []byte
 	if data != nil {
 		body, _ = json.Marshal(data)
@@ -111,6 +121,10 @@ func requestHTTP(router http.Handler, method, path, token, key string, data any)
 	}
 	if key != "" {
 		req.Header.Set("Idempotency-Key", key)
+	}
+	req.Header.Set(constants.HeaderTenantID, "tenant")
+	if project != "" {
+		req.Header.Set(constants.HeaderProjectID, project)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp := httptest.NewRecorder()
@@ -206,12 +220,25 @@ func TestM1RoutesAuthenticateBeforeBusiness(t *testing.T) {
 				503,
 				"IDENTITY_UNAVAILABLE",
 			)
-			req := httptest.NewRequest(tc.method, tc.path, nil)
-			req.Header.Set(constants.HeaderTenantID, "conflicting-tenant")
-			req.Header.Set("Authorization", "Bearer writer-key")
-			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, req)
-			expectAuthCode(t, rec, 400, "INVALID_SCOPE")
+			for _, scope := range []struct {
+				tenant   []string
+				projects []string
+				code     string
+			}{
+				{projects: []string{"project"}, code: "SCOPE_REQUIRED"},
+				{code: "SCOPE_REQUIRED"},
+				{tenant: []string{"tenant"}, projects: []string{""}, code: "INVALID_SCOPE"},
+				{tenant: []string{"tenant"}, projects: []string{"project", "project"}, code: "INVALID_SCOPE"},
+				{tenant: []string{"tenant", "tenant"}, code: "INVALID_SCOPE"},
+			} {
+				req := httptest.NewRequest(tc.method, tc.path, nil)
+				req.Header[http.CanonicalHeaderKey(constants.HeaderTenantID)] = scope.tenant
+				req.Header[http.CanonicalHeaderKey(constants.HeaderProjectID)] = scope.projects
+				req.Header.Set("Authorization", "Bearer writer-key")
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				expectAuthCode(t, rec, 400, scope.code)
+			}
 		})
 	}
 	expectCode(t, requestHTTP(router, "POST", assetsPath, "writer-key", "", nil), 400, "InvalidParameter")
@@ -300,7 +327,7 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		"ResourceAlreadyExists",
 	)
 	path := assetsPath + "/" + a.ID.String()
-	expectCode(t, write("GET", strings.Replace(path, "/project/", "/other/", 1), "", nil), 404, "ResourceNotFound")
+	expectCode(t, requestScopedHTTP(router, "GET", path, "writer-key", "", "other", nil), 404, "ResourceNotFound")
 	expectCode(
 		t,
 		write("PATCH", path, "", map[string]any{"prodRequireAdmin": true}),
@@ -537,6 +564,8 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		{contentType: multipartForm.FormDataContentType(), body: form.String()},
 	} {
 		req := httptest.NewRequest("DELETE", clonePath, strings.NewReader(tc.body))
+		req.Header.Set(constants.HeaderTenantID, "tenant")
+		req.Header.Set(constants.HeaderProjectID, "project")
 		req.Header.Set("Authorization", "Bearer writer-key")
 		req.Header.Set("Content-Type", tc.contentType)
 		res := httptest.NewRecorder()
@@ -927,7 +956,15 @@ func TestArtifactHTTPErrorMapping(t *testing.T) {
 		first := expectCode(t, call("POST", preview, key, target), 503, "ArtifactStoreUnavailable")
 		replayed := expectCode(t, call("POST", preview, key, target), 503, "ArtifactStoreUnavailable")
 		row, err := table.GetPromptReleaseAuditByRequestKey(
-			t.Context(), database, "tenant", "project", deriveRequestKey("writer", preview, key),
+			t.Context(),
+			database,
+			"tenant",
+			"project",
+			deriveRequestKey(
+				"writer",
+				"/v1/tenants/tenant/projects/project"+strings.TrimPrefix(preview, "/v1"),
+				key,
+			),
 		)
 		if err != nil {
 			t.Fatal(err)

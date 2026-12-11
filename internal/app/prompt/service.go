@@ -21,7 +21,7 @@ const (
 	kindSnippet = "snippet"
 )
 
-// Service implements project-scoped prompt operations.
+// Service implements tenant- and project-scoped prompt operations.
 type Service struct {
 	db       *gorm.DB
 	tenant   *tenantv1.Client
@@ -42,31 +42,53 @@ type request struct {
 
 func (s *Service) newRequest(
 	ctx context.Context,
-	scope promptv1.ProjectPath,
 	assetID, requestID, path, key string,
 ) (*request, error) {
 	auth, ok := tenantv1.AuthorizationFromContext(ctx)
 	if !ok || auth.Principal == nil || auth.Principal.ID == "" || auth.TenantID == nil ||
-		auth.ProjectID == nil || *auth.TenantID != scope.TenantID || *auth.ProjectID != scope.ProjectID {
-		return nil, failure(503, "IDENTITY_UNAVAILABLE", "Verified project identity unavailable")
+		*auth.TenantID == "" {
+		return nil, failure(503, "IDENTITY_UNAVAILABLE", "Verified scope unavailable")
 	}
 	r := &request{ctx: ctx, identity: client.ArtifactIdentity{
-		TenantID: *auth.TenantID, ProjectID: *auth.ProjectID, ActorID: auth.Principal.ID, RequestID: requestID,
+		TenantID: *auth.TenantID, ActorID: auth.Principal.ID, RequestID: requestID,
 	}}
+	if auth.ProjectID != nil {
+		r.identity.ProjectID = *auth.ProjectID
+	}
 	if key != "" {
-		r.requestKey = deriveRequestKey(r.identity.ActorID, path, key)
+		r.requestKey = scopedRequestKey(r.identity, path, key)
 	}
 	if assetID != "" {
 		id, err := uuid.Parse(assetID)
 		if err != nil {
 			return nil, notFound("Asset")
 		}
-		r.asset, err = table.GetPromptAsset(ctx, s.db, r.identity.TenantID, &r.identity.ProjectID, id)
+		r.asset, err = table.GetPromptAsset(
+			ctx,
+			s.db,
+			r.identity.TenantID,
+			projectPointer(r.identity.ProjectID),
+			id,
+		)
 		if err != nil {
 			return nil, err
 		}
 	}
 	return r, nil
+}
+
+func projectPointer(id string) *string {
+	if id == "" {
+		return nil
+	}
+	return &id
+}
+
+func sameProject(projectID *string, expected string) bool {
+	if expected == "" {
+		return projectID == nil
+	}
+	return projectID != nil && *projectID == expected
 }
 
 func (r *request) key() string { return r.requestKey }
@@ -86,6 +108,18 @@ func (r *request) writable() error {
 	return nil
 }
 
+func (s *Service) canReadScope(r *request, projectID string) (bool, error) {
+	access, err := s.tenant.CheckAccess(r.ctx, &tenantv1.CheckAccessRequest{
+		TenantID: r.identity.TenantID, ProjectID: projectID,
+		UserID: r.identity.ActorID, Action: tenantv1.AccessRead,
+	})
+	if err != nil || (access.Allowed &&
+		(access.TenantID != r.identity.TenantID || access.ProjectID != projectID)) {
+		return false, failure(503, "IDENTITY_UNAVAILABLE", "Scope read permission check unavailable")
+	}
+	return access.Allowed, nil
+}
+
 func (s *Service) requireManage(r *request) error {
 	res, err := s.tenant.CheckAccess(r.ctx, &tenantv1.CheckAccessRequest{
 		TenantID:  r.identity.TenantID,
@@ -98,13 +132,13 @@ func (s *Service) requireManage(r *request) error {
 		if errors.As(err, &access) && access.Status < 500 {
 			return failure(access.Status, access.Code, access.Message)
 		}
-		return failure(503, "IDENTITY_UNAVAILABLE", "Project permission check unavailable")
+		return failure(503, "IDENTITY_UNAVAILABLE", "Scope permission check unavailable")
 	}
 	if !res.Allowed {
-		return failure(403, "ForbiddenManageRequired", "Project manage permission required")
+		return failure(403, "ForbiddenManageRequired", "Manage permission required in the selected scope")
 	}
 	if res.TenantID != r.identity.TenantID || res.ProjectID != r.identity.ProjectID {
-		return failure(503, "IDENTITY_UNAVAILABLE", "Verified project identity unavailable")
+		return failure(503, "IDENTITY_UNAVAILABLE", "Verified scope unavailable")
 	}
 	return nil
 }

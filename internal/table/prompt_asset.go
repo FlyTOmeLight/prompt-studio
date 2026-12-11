@@ -45,7 +45,7 @@ type PromptAsset struct {
 	// LatestVersion is the latest published version recorded locally; zero indicates no published version.
 	LatestVersion int64 `gorm:"not null;default:0"`
 
-	// ProdRequireAdmin requires project manage access for production releases.
+	// ProdRequireAdmin requires manage access in the asset scope for production releases.
 	ProdRequireAdmin bool `gorm:"not null;default:false"`
 
 	// ProdRequireEval records whether production releases require a successful evaluation.
@@ -75,15 +75,19 @@ func GetPromptAsset(
 	projectID *string,
 	id uuid.UUID,
 ) (*PromptAsset, error) {
-	query := db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id)
-	if projectID == nil {
-		query = query.Where("project_id IS NULL")
-	} else {
-		query = query.Where("project_id = ?", *projectID)
-	}
+	query := ScopePromptAssets(db.WithContext(ctx), tenantID, projectID)
 	var asset PromptAsset
-	if err := query.Take(&asset).Error; err != nil {
+	if err := query.Take(&asset, "id = ?", id).Error; err != nil {
 		return nil, err
 	}
 	return &asset, nil
+}
+
+// ScopePromptAssets restricts an asset query to one tenant or project.
+func ScopePromptAssets(db *gorm.DB, tenantID string, projectID *string) *gorm.DB {
+	query := db.Where("tenant_id = ?", tenantID)
+	if projectID == nil {
+		return query.Where("project_id IS NULL")
+	}
+	return query.Where("project_id = ?", *projectID)
 }

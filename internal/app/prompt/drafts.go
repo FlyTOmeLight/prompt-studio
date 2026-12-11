@@ -102,7 +102,7 @@ func (r *request) validateSource(source promptv1.DraftSource) (json.RawMessage, 
 				ref.ArtifactURI,
 				r.identity.TenantID,
 				r.identity.ProjectID,
-				false,
+				true,
 			); err != nil {
 				return nil, err
 			}

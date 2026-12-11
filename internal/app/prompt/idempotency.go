@@ -4,10 +4,13 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
 	core "github.com/FlyTOmeLight/server-go/pkg"
+
+	"github.com/FlyTOmeLight/prompt-studio/internal/client"
 )
 
 const idempotencyKeyHeader = "Idempotency-Key"
@@ -20,6 +23,16 @@ func idempotencyKey(c *core.Context) (string, error) {
 		return "", invalid("Idempotency-Key must contain 1 to 64 characters")
 	}
 	return values[0], nil
+}
+
+// scopedRequestKey keeps project replays compatible with keys created before
+// scope selection moved from the URL to headers.
+func scopedRequestKey(identity client.ArtifactIdentity, path, key string) string {
+	scope := "/v1/tenants/" + url.PathEscape(identity.TenantID)
+	if identity.ProjectID != "" {
+		scope += "/projects/" + url.PathEscape(identity.ProjectID)
+	}
+	return deriveRequestKey(identity.ActorID, scope+strings.TrimPrefix(path, "/v1"), key)
 }
 
 // deriveRequestKey hashes the exact actor, concrete request path, and validated

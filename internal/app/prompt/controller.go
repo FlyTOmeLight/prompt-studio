@@ -23,7 +23,7 @@ import (
 //
 // @title Prompt Studio API
 // @version 0.1.0
-// @description Project-scoped prompt assets, drafts, immutable versions and release aliases.
+// @description Tenant- and project-scoped prompt assets, drafts, immutable versions and release aliases.
 // @BasePath /
 // @securityDefinitions.apikey BearerAuth
 // @in header
@@ -38,13 +38,24 @@ func NewController(service *Service) *Controller {
 	return &Controller{service: service}
 }
 
-// RegisterRoutes registers project-scoped routes and their required Forge permissions.
+// RegisterRoutes registers prompt routes and their required Forge permissions.
 func (c *Controller) RegisterRoutes(parent *core.RouterGroup) {
-	group := parent.Group("/v1/tenants/:tid/projects/:pid/prompts")
+	group := parent.Group("/v1/prompts")
+	emptyScope := func(*http.Request) (tenantv1.Scope, error) { return tenantv1.Scope{}, nil }
 	authorize := func(action tenantv1.AccessAction) core.HandlerFunc {
-		return tenantv1.MiddlewareAuthorization(tenantv1.AuthorizationConfig{
-			Client: c.service.tenant, Action: action, RequireTenant: true,
+		projectAuth := tenantv1.MiddlewareAuthorization(tenantv1.AuthorizationConfig{
+			Client: c.service.tenant, Scope: emptyScope, RequireTenant: true, Action: action,
 		})
+		tenantAuth := tenantv1.MiddlewareAuthorization(tenantv1.AuthorizationConfig{
+			Client: c.service.tenant, Scope: emptyScope, RequireTenant: true, TenantAction: action,
+		})
+		return func(ctx *core.Context) {
+			if len(ctx.Request.Header.Values(constants.HeaderProjectID)) > 0 {
+				projectAuth(ctx)
+				return
+			}
+			tenantAuth(ctx)
+		}
 	}
 	read, write, manage := authorize(
 		tenantv1.AccessRead,
@@ -78,11 +89,6 @@ func (c *Controller) RegisterRoutes(parent *core.RouterGroup) {
 	group.POST("/:id/audits/:auditID/resolve", manage, c.ResolveAudit)
 }
 
-type routePath struct {
-	promptv1.ProjectPath
-	AssetID string `uri:"id"`
-}
-
 func begin(c *Controller, ctx *core.Context, idempotent bool) (*request, error) {
 	var key string
 	if idempotent {
@@ -92,18 +98,13 @@ func begin(c *Controller, ctx *core.Context, idempotent bool) (*request, error) 
 			return nil, err
 		}
 	}
-	var path routePath
-	if err := binder.Bind(ctx, &path).Uri().Error(); err != nil {
-		return nil, err
-	}
 	requestID := ctx.GetString(constants.KeyRequestID)
 	if requestID == "" {
 		requestID = servermiddleware.GetRequestID(ctx)
 	}
 	return c.service.newRequest(
 		ctx.Request.Context(),
-		path.ProjectPath,
-		path.AssetID,
+		ctx.Param("id"),
 		requestID,
 		ctx.Request.URL.Path,
 		key,
@@ -220,8 +221,8 @@ func serveQuery[T, O any](c *Controller, ctx *core.Context, status int, run func
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param Idempotency-Key header string true "Idempotency key" minlength(1) maxlength(64)
 // @Param request body promptv1.CreateAssetRequest true "Request body"
 // @Success 201 {object} promptv1.AssetResponse
@@ -229,19 +230,19 @@ func serveQuery[T, O any](c *Controller, ctx *core.Context, status int, run func
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 409 {object} apierr.Error
 // @Failure 413 {object} promptv1.ValidationErrorResponse
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts [post]
+// @Router /v1/prompts [post]
 func (c *Controller) CreateAsset(ctx *core.Context) {
 	serveBody(c, ctx, http.StatusCreated, true, c.service.createAsset)
 }
 
-// ListAssets lists assets in a project.
-// @Summary List assets in a project
+// ListAssets lists assets in the selected scope.
+// @Summary List assets in the selected scope
 // @Tags prompts
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param limit query integer false "Page size" default(20) minimum(1) maximum(100)
 // @Param cursor query string false "Cursor from a previous page"
 // @Param kind query string false "Asset kind" Enums(prompt,snippet)
@@ -251,7 +252,7 @@ func (c *Controller) CreateAsset(ctx *core.Context) {
 // @Success 200 {object} promptv1.ListAssetsResponse
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts [get]
+// @Router /v1/prompts [get]
 func (c *Controller) ListAssets(ctx *core.Context) {
 	serveQuery(c, ctx, http.StatusOK, c.service.listAssets)
 }
@@ -262,13 +263,13 @@ func (c *Controller) ListAssets(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Success 200 {object} promptv1.AssetResponse
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id} [get]
+// @Router /v1/prompts/{id} [get]
 func (c *Controller) GetAsset(ctx *core.Context) {
 	serve(c, ctx, http.StatusOK, false, c.service.getAsset)
 }
@@ -279,8 +280,8 @@ func (c *Controller) GetAsset(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param request body promptv1.UpdateAssetRequest true "Request body"
 // @Success 200 {object} promptv1.AssetResponse
@@ -288,7 +289,7 @@ func (c *Controller) GetAsset(ctx *core.Context) {
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 409 {object} apierr.Error
 // @Failure 413 {object} promptv1.ValidationErrorResponse
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id} [patch]
+// @Router /v1/prompts/{id} [patch]
 func (c *Controller) UpdateAsset(ctx *core.Context) {
 	serveBody(c, ctx, http.StatusOK, false, c.service.updateAsset)
 }
@@ -299,15 +300,15 @@ func (c *Controller) UpdateAsset(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param Idempotency-Key header string true "Idempotency key" minlength(1) maxlength(64)
 // @Success 200 {object} promptv1.AssetResponse
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 409 {object} apierr.Error
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/archive [post]
+// @Router /v1/prompts/{id}/archive [post]
 func (c *Controller) ArchiveAsset(ctx *core.Context) {
 	serve(c, ctx, http.StatusOK, true, c.service.archiveAsset)
 }
@@ -318,15 +319,15 @@ func (c *Controller) ArchiveAsset(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param limit query integer false "Page size, capped at 20 by the service" default(20) minimum(1) maximum(100)
 // @Param cursor query string false "Cursor from a previous page"
 // @Success 200 {object} promptv1.ListDraftsResponse
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts [get]
+// @Router /v1/prompts/{id}/drafts [get]
 func (c *Controller) ListDrafts(ctx *core.Context) {
 	serveQuery(c, ctx, http.StatusOK, c.service.listDrafts)
 }
@@ -337,8 +338,8 @@ func (c *Controller) ListDrafts(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param Idempotency-Key header string true "Idempotency key" minlength(1) maxlength(64)
 // @Param request body promptv1.CreateDraftRequest true "Request body"
@@ -347,7 +348,7 @@ func (c *Controller) ListDrafts(ctx *core.Context) {
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 409 {object} apierr.Error
 // @Failure 413 {object} promptv1.ValidationErrorResponse
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts [post]
+// @Router /v1/prompts/{id}/drafts [post]
 func (c *Controller) CreateDraft(ctx *core.Context) {
 	serveBody(c, ctx, http.StatusCreated, true, c.service.createDraft)
 }
@@ -358,14 +359,14 @@ func (c *Controller) CreateDraft(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param draftID path string true "Draft ID"
 // @Success 200 {object} promptv1.DraftResponse
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts/{draftID} [get]
+// @Router /v1/prompts/{id}/drafts/{draftID} [get]
 func (c *Controller) GetDraft(ctx *core.Context) {
 	serveQuery(c, ctx, http.StatusOK, c.service.getDraft)
 }
@@ -376,8 +377,8 @@ func (c *Controller) GetDraft(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param draftID path string true "Draft ID"
 // @Param Idempotency-Key header string true "Idempotency key" minlength(1) maxlength(64)
@@ -387,7 +388,7 @@ func (c *Controller) GetDraft(ctx *core.Context) {
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 409 {object} apierr.Error
 // @Failure 413 {object} promptv1.ValidationErrorResponse
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts/{draftID} [put]
+// @Router /v1/prompts/{id}/drafts/{draftID} [put]
 func (c *Controller) UpdateDraft(ctx *core.Context) {
 	serveBody(
 		c,
@@ -410,8 +411,8 @@ func (c *Controller) UpdateDraft(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param draftID path string true "Draft ID"
 // @Param expectedRevision query integer true "Expected draft revision" minimum(1)
@@ -419,7 +420,7 @@ func (c *Controller) UpdateDraft(ctx *core.Context) {
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 409 {object} apierr.Error
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts/{draftID} [delete]
+// @Router /v1/prompts/{id}/drafts/{draftID} [delete]
 func (c *Controller) DeleteDraft(ctx *core.Context) {
 	serveQuery(c, ctx, http.StatusNoContent, func(r *request, req promptv1.DeleteDraftRequest) (struct{}, error) {
 		return struct{}{}, c.service.deleteDraft(r, req)
@@ -432,8 +433,8 @@ func (c *Controller) DeleteDraft(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param Idempotency-Key header string true "Idempotency key" minlength(1) maxlength(64)
 // @Param request body promptv1.PublishVersionRequest true "Request body"
@@ -442,7 +443,7 @@ func (c *Controller) DeleteDraft(ctx *core.Context) {
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 409 {object} apierr.Error
 // @Failure 413 {object} promptv1.ValidationErrorResponse
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/versions [post]
+// @Router /v1/prompts/{id}/versions [post]
 func (c *Controller) PublishVersion(ctx *core.Context) {
 	serveBody(c, ctx, http.StatusCreated, true, c.service.publishVersion)
 }
@@ -453,15 +454,15 @@ func (c *Controller) PublishVersion(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param limit query integer false "Page size" default(20) minimum(1) maximum(100)
 // @Param cursor query string false "Cursor from a previous page"
 // @Success 200 {object} promptv1.ListVersionsResponse
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/versions [get]
+// @Router /v1/prompts/{id}/versions [get]
 func (c *Controller) ListVersions(ctx *core.Context) {
 	serveQuery(c, ctx, http.StatusOK, c.service.listVersions)
 }
@@ -472,14 +473,14 @@ func (c *Controller) ListVersions(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param number path integer true "Positive version number" minimum(1)
 // @Success 200 {object} promptv1.ProjectVersion
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/versions/{number} [get]
+// @Router /v1/prompts/{id}/versions/{number} [get]
 func (c *Controller) GetVersion(ctx *core.Context) {
 	serveQuery(c, ctx, http.StatusOK, c.service.getVersion)
 }
@@ -490,13 +491,13 @@ func (c *Controller) GetVersion(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Success 200 {object} promptv1.DependentsResponse
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/dependents [get]
+// @Router /v1/prompts/{id}/dependents [get]
 func (c *Controller) ListDependents(ctx *core.Context) {
 	serve(c, ctx, http.StatusOK, false, c.service.dependents)
 }
@@ -507,8 +508,8 @@ func (c *Controller) ListDependents(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param request body promptv1.RenderRequest true "Request body"
 // @Success 200 {object} promptv1.RenderResponse
@@ -516,7 +517,7 @@ func (c *Controller) ListDependents(ctx *core.Context) {
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 409 {object} apierr.Error
 // @Failure 413 {object} promptv1.ValidationErrorResponse
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/render [post]
+// @Router /v1/prompts/{id}/render [post]
 func (c *Controller) Render(ctx *core.Context) {
 	serveBody(c, ctx, http.StatusOK, false, c.service.render)
 }
@@ -527,15 +528,15 @@ func (c *Controller) Render(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param request body promptv1.VersionSelector true "Request body"
 // @Success 200 {object} promptv1.ProjectVersion
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 413 {object} promptv1.ValidationErrorResponse
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/resolve [post]
+// @Router /v1/prompts/{id}/resolve [post]
 func (c *Controller) Resolve(ctx *core.Context) {
 	serveBody(c, ctx, http.StatusOK, false, c.service.resolve)
 }
@@ -546,15 +547,15 @@ func (c *Controller) Resolve(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param alias query string false "One of alias or version is required" Enums(staging,preview,production)
 // @Param version query integer false "One of version or alias is required" minimum(1)
 // @Success 200 {object} promptv1.ProjectVersion
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/resolve [get]
+// @Router /v1/prompts/{id}/resolve [get]
 func (c *Controller) ResolveByQuery(ctx *core.Context) {
 	serveQuery(
 		c,
@@ -586,13 +587,13 @@ func (c *Controller) ResolveByQuery(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Success 200 {object} promptv1.ListAliasesResponse
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases [get]
+// @Router /v1/prompts/{id}/aliases [get]
 func (c *Controller) ListAliases(ctx *core.Context) {
 	serve(c, ctx, http.StatusOK, false, c.service.listAliases)
 }
@@ -603,8 +604,8 @@ func (c *Controller) ListAliases(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param alias path string true "Release alias" Enums(staging,preview,production)
 // @Param request body promptv1.CompatibilityRequest true "Request body"
@@ -613,7 +614,7 @@ func (c *Controller) ListAliases(ctx *core.Context) {
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 409 {object} apierr.Error
 // @Failure 413 {object} promptv1.ValidationErrorResponse
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/compatibility [post]
+// @Router /v1/prompts/{id}/aliases/{alias}/compatibility [post]
 func (c *Controller) CheckCompatibility(ctx *core.Context) {
 	serveBody(
 		c,
@@ -636,8 +637,8 @@ func (c *Controller) CheckCompatibility(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param alias path string true "Release alias" Enums(staging,preview,production)
 // @Param Idempotency-Key header string true "Idempotency key" minlength(1) maxlength(64)
@@ -647,7 +648,7 @@ func (c *Controller) CheckCompatibility(ctx *core.Context) {
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 409 {object} promptv1.CompatibilityErrorResponse "Only SchemaIncompatible includes compatibility details"
 // @Failure 413 {object} promptv1.ValidationErrorResponse
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/promote [post]
+// @Router /v1/prompts/{id}/aliases/{alias}/promote [post]
 func (c *Controller) Promote(ctx *core.Context) {
 	serveBody(
 		c,
@@ -670,8 +671,8 @@ func (c *Controller) Promote(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param alias path string true "Release alias" Enums(staging,preview,production)
 // @Param Idempotency-Key header string true "Idempotency key" minlength(1) maxlength(64)
@@ -681,7 +682,7 @@ func (c *Controller) Promote(ctx *core.Context) {
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 409 {object} promptv1.CompatibilityErrorResponse "Only SchemaIncompatible includes compatibility details"
 // @Failure 413 {object} promptv1.ValidationErrorResponse
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/rollback [post]
+// @Router /v1/prompts/{id}/aliases/{alias}/rollback [post]
 func (c *Controller) Rollback(ctx *core.Context) {
 	serveBody(
 		c,
@@ -704,8 +705,8 @@ func (c *Controller) Rollback(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param limit query integer false "Page size" default(20) minimum(1) maximum(100)
 // @Param cursor query string false "Cursor from a previous page"
@@ -713,7 +714,7 @@ func (c *Controller) Rollback(ctx *core.Context) {
 // @Success 200 {object} promptv1.ListAuditsResponse
 // @Failure 400 {object} promptv1.ValidationErrorResponse
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/audits [get]
+// @Router /v1/prompts/{id}/audits [get]
 func (c *Controller) ListAudits(ctx *core.Context) {
 	serveQuery(c, ctx, http.StatusOK, c.service.listAudits)
 }
@@ -724,8 +725,8 @@ func (c *Controller) ListAudits(ctx *core.Context) {
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param tid path string true "Forge tenant ID"
-// @Param pid path string true "Forge project ID"
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Project scope selection; omit for tenant-scoped assets"
 // @Param id path string true "Prompt Studio asset ID"
 // @Param auditID path string true "Release audit ID"
 // @Param Idempotency-Key header string true "Idempotency key" minlength(1) maxlength(64)
@@ -735,7 +736,7 @@ func (c *Controller) ListAudits(ctx *core.Context) {
 // @Failure 401,403,404,422,500,503 {object} apierr.Error
 // @Failure 409 {object} apierr.Error
 // @Failure 413 {object} promptv1.ValidationErrorResponse
-// @Router /v1/tenants/{tid}/projects/{pid}/prompts/{id}/audits/{auditID}/resolve [post]
+// @Router /v1/prompts/{id}/audits/{auditID}/resolve [post]
 func (c *Controller) ResolveAudit(ctx *core.Context) {
 	serveBody(
 		c,

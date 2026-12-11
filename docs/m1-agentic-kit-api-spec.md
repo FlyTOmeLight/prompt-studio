@@ -1,6 +1,8 @@
 # `agentic-kit-api` 与 `agentic-kit-worker` M1 工程改动细则
 
-本文档是 [docs/architecture.md](architecture.md)（M1 阶段）面向 `agentic-kit-api` 与 `agentic-kit-worker` 仓库的逐文件实现说明。所有文件路径与现有符号均已对照当前工作区代码核验；项目尚未投产，**无需兼容旧 `AgentVersion` 的 `SystemPrompt` 字段**。
+本文档是 [docs/architecture.md](architecture.md)（M1 阶段）面向 `agentic-kit-api` 与 `agentic-kit-worker` 仓库的实现说明。
+
+Prompt Studio 的管理与非 Agent SDK 接口统一使用 `/v1/prompts`，由必填的 `x-forge-tenant-id` 和可选的 `x-forge-project-id` 选择作用域。Agent 在发布及提交 Run 时仍直接通过 Artifact Store 按 URI 解析。项目级 Prompt 可以在编译时展开同租户的共享 Snippet，Agent 读取的发布载荷已包含展开结果。
 
 ---
 
@@ -8,7 +10,7 @@
 
 - **`agentic-kit-api`**：
   1. `AgentConfig` 统一改为单字段 `Prompt PromptSpec`（取代旧 `SystemPrompt`），只接受 `/versions/{verID}` 或 `/aliases/{staging|preview|production}`，**显式禁止 `aliases/latest`**；
-  2. 在 `PublishAgent` 时前置校验 `Prompt.ArtifactURI` 归属当前项目（空项目拒绝）并试解析确认 `promptType == "text"`；
+  2. 在 `PublishAgent` 时前置校验 `Prompt.ArtifactURI` 归属当前租户，项目级 URI 须属于当前项目并试解析确认 `promptType == "text"`；
   3. `SendMessageRequest` 与 `ExecutionSpec` 新增 `PromptVariables` 与 `SubAgentPromptVariables`（**按 `SubAgentSpec.Name` 做键**），纳入原始输入 `requestHash`；
   4. 引入仓内独立零依赖子模块 `github.com/FlyTOmeLight/prompt-studio/pkg/promptspec`（位于 `prompt-studio/pkg/promptspec/go.mod`，独立打 tag，彻底避免与 `prompt-studio` 根模块循环依赖，统一 `mustache-strict/v1` 渲染、手写受限 JSON Schema 校验与 RFC 8785 摘要，**不新增 `jsonschema/v6` 第三方依赖**），在 DB 事务外解析 `prompt`（含按 `(tenantID, projectID, versionURI)` 隔离的永久 LRU 缓存，以及别名可选短 TTL `stale-if-error` 应急缓存），通过 `SubmissionFacts` 冻结进 `Spec.SystemPrompt` + `Spec.PromptManifest`；
   5. `durable.submit` OTel Span 补充 `prompt.id`、`prompt.version_uri`、`prompt.version_number`；`durable_run` 预留 `RoutingBucket` 列（M1 固定写 `"direct"`）；
@@ -28,14 +30,14 @@
     ```go
     type PromptSpec struct {
         Inline      string         `json:"inline,omitempty"`      // 方式 1：直接内联纯文本系统提示词（简单/测试 Agent 用）
-        ArtifactURI string         `json:"artifactURI,omitempty"` // 方式 2：引用 artifact-go 项目级 prompt 资产 URI
+        ArtifactURI string         `json:"artifactURI,omitempty"` // 方式 2：引用 artifact-go 租户级或项目级 prompt 资产 URI
         Defaults    map[string]any `json:"defaults,omitempty"`    // 仅 ArtifactURI 模式可用：Agent 级静态默认变量
     }
     ```
     | 字段 | 含义与用途 | 约束 |
     | :--- | :--- | :--- |
     | `Inline` | 直接写在 `AgentConfig` 里的纯文本系统提示词，适用于测试或极简 Agent | 与 `ArtifactURI` 严格互斥；启用时 `Defaults` 必须为空，Run 提交不接受 `PromptVariables` |
-    | `ArtifactURI` | 指向 `artifact-go` 项目级 `prompt` 资产的 URI | 与 `Inline` 严格互斥；仅允许 `/artifacts/prompt/{id}/versions/{verID}` 或 `/artifacts/prompt/{id}/aliases/{staging\|preview\|production}`，**显式拒绝 `aliases/latest`** 及租户级/非 `prompt` URI |
+    | `ArtifactURI` | 指向 `artifact-go` 租户级或项目级 `prompt` 资产的 URI | 与 `Inline` 严格互斥；仅允许 `/artifacts/prompt/{id}/versions/{verID}` 或 `/artifacts/prompt/{id}/aliases/{staging\|preview\|production}`，**显式拒绝 `aliases/latest`** 及非 `prompt` URI |
     | `Defaults` | 该 Agent 绑定的静态默认变量 | 仅 `ArtifactURI` 模式可用；优先级：`Schema default < Defaults < 请求级 PromptVariables` |
   - 将 `AgentConfig.SystemPrompt string` 替换为 `Prompt PromptSpec`（JSON tag `"prompt"`），提供 `ClonePromptSpec`。
 - **`pkg/agent/validate.go`**：
@@ -44,7 +46,7 @@
 ### 2.2 `internal/app/agent/service.go`（发布期前置校验）
 
 - 在 `PublishAgent`（L200+）与草稿保存校验流程中：
-  - 若 `config.Prompt.ArtifactURI != ""`：校验 `identity.ProjectID != nil && *identity.ProjectID != ""`（空项目返回 `agent.ErrInvalid`），校验 URI 中的 `(tenantID, projectID)` 等于当前 Agent 所属项目，并试调用一次 `ResolvePrompt` 确认资产存在、状态 `ready` 且 `promptType == "text"`，避免错误配置留到运行时才报 400。
+  - 若 `config.Prompt.ArtifactURI != ""`：校验 URI 的租户等于当前 Agent 的租户，若 URI 带项目则项目必须与 Agent 的项目一致，并试调用一次 `ResolvePrompt` 确认资产存在、状态 `ready` 且 `promptType == "text"`，避免错误配置留到运行时才报 400。
 
 ### 2.3 `pkg/execution/types.go` & `pkg/execution/snapshot.go`
 
@@ -94,8 +96,8 @@
 ### 2.6 `internal/client/artifact.go`（`ResolvePrompt`）
 
 - 新增 `ResolvePrompt(ctx context.Context, identity Identity, uri string) (*ResolvedPrompt, error)`：
-  - 先校验 `identity.ProjectID != nil && *identity.ProjectID != ""`（否则返回 `agent.ErrInvalid`，避免空指针解引用）；
-  - **必须调用 `c.withScopeIdentity(ctx, identity, true)`**（`shared = true`，项目共享作用域 `ResourceUserID == nil`）；
+  - 先按 URI 核对已授权的租户与项目范围。租户级 URI 使用省略项目 ID 的身份读取；
+  - **必须调用 `c.withScopeIdentity(ctx, identity, true)`**（`shared = true`，租户或项目共享作用域 `ResourceUserID == nil`）；
   - 校验 `resp.Artifact.Type == "prompt"`、`resp.Version != nil && resp.Version.State == artifactv1.VersionStateReady`、且 `TenantID`/`ProjectID` 与请求一致；
   - 反序列化载荷校验 `schemaVersion == "prompt/v1"`、`promptType == "text"`、`templateSyntax == "mustache-strict/v1"`、`compiledTemplate != ""`；
   - 复用 `mapError`。
@@ -106,7 +108,7 @@
 1. **作用域隔离缓存**：
    - 不可变版本缓存键：`type promptCacheKey struct { TenantID, ProjectID, VersionURI string }`（固定容量如 1024 条，永久 TTL，仅缓存 `/versions/...`）；
    - 别名可选配短 TTL 的出错应急缓存（`stale-if-error`，仅在远端暂时不可达时使用旧值）；
-   - **前置授权规则**：无论缓存命中与否，查询缓存前必须已完成当前请求对非空 `(TenantID, ProjectID)` 的 `forge-tenant-api` 项目读权限校验，并核对 URI 的 `(tenantID, projectID)` 与已授权作用域一致。
+   - **前置授权规则**：无论缓存命中与否，查询缓存前必须已完成当前请求对 URI 所选范围的 `forge-tenant-api` 读权限校验。项目级 URI 校验同项目读权限，租户级 URI 校验同租户读权限。
 2. **变量合并、校验、渲染与摘要**：
    - 调用 `promptspec.RenderText(payload, defaults, promptVariables)`：
      - 按 `Schema default < Defaults < PromptVariables` 合并并执行手写受限 JSON Schema 校验；
@@ -117,11 +119,11 @@
 
 1. **`requestHash` 规范化**（L439-484）：`chatRequestHash` 纳入规范化后的 `PromptVariables` 与 `SubAgentPromptVariables`（空 map 与 `nil` 统一省略；`applicationRequestHash` 自动序列化整个 `ExecutionSpec`），并保持 `s.replay` 在任何远端请求前执行。
 2. **主 Agent 事务外冻结**（`SubmitChat` L144-211、`SubmitApplication` L256-318）：
-   - `config.Prompt.ArtifactURI != ""`：校验非空项目作用域 + `authorizeProjectArtifactRead`（与 `Skills` 共享 `projectAuthorized`）→ `s.resolvePrompt(...)` 填入 `cmd.SystemInstruction` 与 `cmd.PromptManifest`；
+   - `config.Prompt.ArtifactURI != ""`：校验 URI 作用域与该作用域的读权限→ `s.resolvePrompt(...)` 填入 `cmd.SystemInstruction` 与 `cmd.PromptManifest`；
    - `config.Prompt.Inline != ""`：若 `len(promptVariables) > 0` 返回 `agent.ErrInvalid`，否则 `cmd.SystemInstruction = config.Prompt.Inline`、`cmd.PromptManifest = nil`。
 3. **专职子 Agent 事务外冻结**（`freezeSubAgents`，L320-395）：
    - 校验请求中 `subAgentPromptVariables` 的每个 key 都存在于 `config.SubAgents` 的 `Name` 集合中（未声明的 key 返回 `agent.ErrInvalid`）；
-   - 校验每个带 `Prompt.ArtifactURI` 的子 Agent，其 URI 的 `(tenantID, projectID)` 与当前会话项目一致；
+   - 校验每个带 `Prompt.ArtifactURI` 的子 Agent，允许当前租户的租户级 URI，项目级 URI 必须属于当前会话项目；
    - 对每个 `sub` 传入 `subAgentPromptVariables[sub.Name]` 调用 `s.resolvePrompt`，并将渲染结果与 `PromptManifest` 传入 `CompileRunSpec`（L376）写入 `SubAgentSnapshot`。
 
 ### 2.9 `pkg/durable/submission.go`、`pkg/durable/prepare.go` & `pkg/durable/subtask.go`
@@ -159,7 +161,7 @@
 
 | 维度 | 必测用例 | 预期结果 |
 | :--- | :--- | :--- |
-| **配置与发布校验** | `Inline` 与 `ArtifactURI` 同时空/同时非空、`Inline` 带 `Defaults`、URI 为 `aliases/latest` 或非 `prompt` 类型、发布期绑定 `chat` 类型或跨项目 `prompt` | `ValidateAgentConfig` / `PublishAgent` 直接返回 `ErrInvalid`（400） |
+| **配置与发布校验** | `Inline` 与 `ArtifactURI` 同时空/同时非空、`Inline` 带 `Defaults`、URI 为 `aliases/latest` 或非 `prompt` 类型、发布期绑定 `chat` 类型、跨租户或其他项目的 `prompt` | `ValidateAgentConfig` / `PublishAgent` 直接返回 `ErrInvalid`（400） |
 | **变量、转义与渲染** | 缺必填变量、未知字段、枚举越界、变量值含 `{{other}}`、字面 `\{{`、正文含正则 `\\d` 与 Windows 路径、`[]string` 拼接 | 非法输入提交期 400 且不占幂等键；正文 `\\d` 原样保留、变量值 `{{other}}` 不二次展开 |
 | **快照非空与冻结** | `ArtifactURI` 模式提交 Run 后检查写入数据库的 `Spec.SystemPrompt` 与 `PromptManifest`；切换别名至 `v2` 后恢复老 Run | `Spec.SystemPrompt` 非空且严格等于渲染文本；老 Run 崩溃恢复 100% 锁定旧版 `VersionURI` |
 | **多轮与幂等** | Chat 第 1 轮传必填变量成功、第 2 轮不传；同 `Idempotency-Key` 改 `PromptVariables` 或 `SubAgentPromptVariables`；同键同参重试 | 第 2 轮不传返回 400；同键改参返回 409；同键同参 `s.replay` 直接命中不打 `artifact-go` |

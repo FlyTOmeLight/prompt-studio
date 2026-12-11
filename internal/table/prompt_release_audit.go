@@ -19,7 +19,7 @@ type PromptReleaseAudit struct {
 	// TenantID is the Forge tenant ID.
 	TenantID string `gorm:"type:text;not null;uniqueIndex:uk_prompt_release_audits_request,priority:1;index:idx_prompt_release_audits_asset,priority:1"`
 
-	// ProjectID is the Forge project ID.
+	// ProjectID is the Forge project ID or empty for a tenant-scoped asset.
 	ProjectID string `gorm:"type:text;not null;uniqueIndex:uk_prompt_release_audits_request,priority:2;index:idx_prompt_release_audits_asset,priority:2"`
 
 	// AssetID is the Prompt Studio asset ID.

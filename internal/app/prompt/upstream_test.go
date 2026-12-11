@@ -17,7 +17,7 @@ import (
 	"github.com/FlyTOmeLight/server-go/constants"
 )
 
-func tenantPeer(t *testing.T) *httptest.Server {
+func tenantPeer(t *testing.T, onAccess ...func(tenantv1.CheckAccessRequest)) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -53,6 +53,9 @@ func tenantPeer(t *testing.T) *httptest.Server {
 			if req.APIKey == "denied-key" {
 				actor = "denied"
 			}
+			if req.APIKey == "tenant-read-revoked-key" {
+				actor = "tenant-read-revoked"
+			}
 			if req.APIKey == "admin-key" {
 				actor = "admin"
 			}
@@ -62,9 +65,15 @@ func tenantPeer(t *testing.T) *httptest.Server {
 			})
 		case "/internal/v1/access/check":
 			req := decode[tenantv1.CheckAccessRequest](t, r)
+			for _, observe := range onAccess {
+				observe(req)
+			}
 			success(w, 200, tenantv1.CheckAccessResponse{
 				Allowed: req.UserID != "denied" &&
-					(req.Action != tenantv1.AccessManage || req.UserID == "admin"),
+					(req.ProjectID != "" || req.UserID != "tenant-read-revoked") &&
+					(req.ProjectID != "restricted" || req.UserID == "admin") &&
+					(req.Action == tenantv1.AccessRead || req.UserID == "admin" ||
+						(req.ProjectID != "" && req.Action == tenantv1.AccessWrite)),
 				TenantID:  req.TenantID,
 				ProjectID: req.ProjectID,
 			})
@@ -123,15 +132,28 @@ func newArtifactPeer(t *testing.T) (*artifactPeer, *httptest.Server) {
 	p.mux.HandleFunc("GET /v1/artifacts/{id}/aliases/{alias}", p.getAlias)
 	p.mux.HandleFunc("POST /v1/resolve", p.resolve)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		project := r.Header.Get(constants.HeaderProjectID)
 		if r.Header.Get("Authorization") != "Bearer artifact-peer-key" ||
 			r.Header.Get(constants.HeaderTenantID) != "tenant" ||
-			r.Header.Get(constants.HeaderImpersonateProjectID) == "" ||
+			r.Header.Get(constants.HeaderImpersonateProjectID) != project ||
 			r.Header.Get(constants.HeaderImpersonateUserID) == "" {
 			t.Errorf("unverified artifact request %s %s", r.Method, r.URL.Path)
 		}
 		p.mu.Lock()
 		before := p.beforeRequest
+		correctScope := true
+		if path, ok := strings.CutPrefix(r.URL.Path, "/v1/artifacts/"); ok {
+			id, _, _ := strings.Cut(path, "/")
+			if asset, exists := p.assets[id]; exists {
+				correctScope = sameProject(asset.ProjectID, project)
+			}
+		}
 		p.mu.Unlock()
+		if !correctScope {
+			t.Errorf("cross-scope artifact request %s %s", r.Method, r.URL.Path)
+			upstreamError(w, 403, "ScopeMismatch")
+			return
+		}
 		if before != nil {
 			before(r)
 		}
@@ -162,14 +184,16 @@ func upstreamError(w http.ResponseWriter, status int, code string) {
 func (p *artifactPeer) createAsset(w http.ResponseWriter, r *http.Request) {
 	req := decode[artifactv1.CreateArtifactRequest](p.t, r)
 	if req.VersionScheme != artifactv1.VersionSchemeInteger || len(req.RequestKey) != 64 ||
-		req.Name[0] < 'a' || req.Name[0] > 'f' || req.ProjectID == nil {
+		req.Name == "" || req.Name[0] < 'a' || req.Name[0] > 'f' ||
+		!sameProject(req.ProjectID, r.Header.Get(constants.HeaderProjectID)) {
 		p.t.Errorf("invalid create request %+v", req)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if id := p.assetRequests[req.RequestKey]; id != "" {
 		a := p.assets[id]
-		if a.Name != req.Name || a.Type != req.Type {
+		if a.Name != req.Name || a.Type != req.Type ||
+			!sameProject(a.ProjectID, r.Header.Get(constants.HeaderProjectID)) {
 			upstreamError(w, 409, "IdempotentParameterMismatch")
 			return
 		}
@@ -181,7 +205,11 @@ func (p *artifactPeer) createAsset(w http.ResponseWriter, r *http.Request) {
 		ID: id, TenantID: "tenant", ProjectID: req.ProjectID, Type: req.Type,
 		Name: req.Name, State: artifactv1.ArtifactActive, VersionScheme: req.VersionScheme,
 	}
-	a.ArtifactURI = "artifact://tenant/projects/" + *a.ProjectID + "/artifacts/" + a.Type + "/" + id
+	a.ArtifactURI = "artifact://tenant"
+	if a.ProjectID != nil {
+		a.ArtifactURI += "/projects/" + *a.ProjectID
+	}
+	a.ArtifactURI += "/artifacts/" + a.Type + "/" + id
 	p.assets[id] = a
 	p.assetRequests[req.RequestKey] = id
 	success(w, 201, a)
@@ -429,7 +457,7 @@ func (p *artifactPeer) resolve(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue
 		}
-		if a.ProjectID == nil || *a.ProjectID != r.Header.Get(constants.HeaderProjectID) {
+		if !sameProject(a.ProjectID, r.Header.Get(constants.HeaderProjectID)) {
 			p.t.Error("cross-project reference reached upstream")
 			upstreamError(w, 403, "ScopeMismatch")
 			return

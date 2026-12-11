@@ -12,7 +12,7 @@ type ResolveRequest struct {
 	// TenantID is the Forge tenant ID.
 	TenantID string `json:"-"`
 
-	// ProjectID is the Forge project ID.
+	// ProjectID is the Forge project ID. Leave it empty for a tenant-scoped prompt.
 	ProjectID string `json:"-"`
 
 	// AssetID is the Prompt Studio asset ID.

@@ -250,15 +250,16 @@ definitions:
         description: Name is the human-readable asset name.
         type: string
       prodRequireAdmin:
-        description: ProdRequireAdmin requires project manage access for production
-          releases.
+        description: ProdRequireAdmin requires manage access in the selected scope
+          for production releases.
         type: boolean
       prodRequireEval:
         description: ProdRequireEval records whether production releases require a
           successful evaluation.
         type: boolean
       projectID:
-        description: ProjectID is the Forge project ID.
+        description: ProjectID is the Forge project ID, omitted for tenant-scoped
+          assets.
         type: string
       promptType:
         description: PromptType is text or chat for prompt assets.
@@ -365,12 +366,12 @@ definitions:
         description: Labels are caller-defined metadata.
         type: object
       name:
-        description: Name is unique by kind in the project, case-insensitively.
+        description: Name is unique by kind in the selected scope, case-insensitively.
         maxLength: 128
         type: string
       prodRequireAdmin:
-        description: ProdRequireAdmin requires project manage access for production
-          releases.
+        description: ProdRequireAdmin requires manage access in the selected scope
+          for production releases.
         type: boolean
       promptType:
         description: PromptType is text or chat for prompts and must be omitted for
@@ -406,7 +407,8 @@ definitions:
           type: string
         type: array
       projectID:
-        description: ProjectID is the Forge project ID.
+        description: ProjectID is the Forge project ID, omitted for tenant-scoped
+          assets.
         type: string
       promptAssetID:
         description: PromptAssetID is the Prompt Studio ID of the referencing prompt.
@@ -638,7 +640,8 @@ definitions:
           can inspect it.
         type: string
       projectID:
-        description: ProjectID is the Forge project ID.
+        description: ProjectID is the Forge project ID, omitted for tenant-scoped
+          assets.
         type: string
       reason:
         description: Reason records the justification supplied for the change.
@@ -867,25 +870,24 @@ definitions:
     type: object
 info:
   contact: {}
-  description: Project-scoped prompt assets, drafts, immutable versions and release
-    aliases.
+  description: Tenant- and project-scoped prompt assets, drafts, immutable versions
+    and release aliases.
   title: Prompt Studio API
   version: 0.1.0
 paths:
-  /v1/tenants/{tid}/projects/{pid}/prompts:
+  /v1/prompts:
     get:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - default: 20
         description: Page size
@@ -959,22 +961,21 @@ paths:
             $ref: '#/definitions/apierr.Error'
       security:
       - BearerAuth: []
-      summary: List assets in a project
+      summary: List assets in the selected scope
       tags:
       - prompts
     post:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Idempotency key
         in: header
@@ -1037,20 +1038,19 @@ paths:
       summary: Create a prompt or snippet asset
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}:
+  /v1/prompts/{id}:
     get:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -1101,15 +1101,14 @@ paths:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -1170,20 +1169,19 @@ paths:
       summary: Update asset metadata
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases:
+  /v1/prompts/{id}/aliases:
     get:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -1230,20 +1228,19 @@ paths:
       summary: List release aliases
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/compatibility:
+  /v1/prompts/{id}/aliases/{alias}/compatibility:
     post:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -1313,20 +1310,19 @@ paths:
       summary: Check whether a version is compatible with the alias target
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/promote:
+  /v1/prompts/{id}/aliases/{alias}/promote:
     post:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -1403,20 +1399,19 @@ paths:
       summary: Promote a version to an alias
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/aliases/{alias}/rollback:
+  /v1/prompts/{id}/aliases/{alias}/rollback:
     post:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -1493,20 +1488,19 @@ paths:
       summary: Roll an alias back to a version
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/archive:
+  /v1/prompts/{id}/archive:
     post:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -1564,20 +1558,19 @@ paths:
       summary: Archive an asset
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/audits:
+  /v1/prompts/{id}/audits:
     get:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -1643,20 +1636,19 @@ paths:
       summary: List the release audit history
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/audits/{auditID}/resolve:
+  /v1/prompts/{id}/audits/{auditID}/resolve:
     post:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -1729,20 +1721,19 @@ paths:
       summary: Manually resolve an unknown release outcome
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/dependents:
+  /v1/prompts/{id}/dependents:
     get:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -1789,20 +1780,19 @@ paths:
       summary: Find prompt versions that use a snippet
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts:
+  /v1/prompts/{id}/drafts:
     get:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -1864,15 +1854,14 @@ paths:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -1940,20 +1929,19 @@ paths:
       summary: Create a draft
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/drafts/{draftID}:
+  /v1/prompts/{id}/drafts/{draftID}:
     delete:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -2017,15 +2005,14 @@ paths:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -2081,15 +2068,14 @@ paths:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -2162,20 +2148,19 @@ paths:
       summary: Replace a draft if its revision matches
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/render:
+  /v1/prompts/{id}/render:
     post:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -2236,20 +2221,19 @@ paths:
       summary: Render a draft or published prompt for debugging
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/resolve:
+  /v1/prompts/{id}/resolve:
     get:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -2313,15 +2297,14 @@ paths:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -2378,20 +2361,19 @@ paths:
       summary: Resolve a published prompt by version number or alias
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/versions:
+  /v1/prompts/{id}/versions:
     get:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -2453,15 +2435,14 @@ paths:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path
@@ -2529,20 +2510,19 @@ paths:
       summary: Publish an immutable version
       tags:
       - prompts
-  /v1/tenants/{tid}/projects/{pid}/prompts/{id}/versions/{number}:
+  /v1/prompts/{id}/versions/{number}:
     get:
       consumes:
       - application/json
       parameters:
-      - description: Forge tenant ID
-        in: path
-        name: tid
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
         required: true
         type: string
-      - description: Forge project ID
-        in: path
-        name: pid
-        required: true
+      - description: Project scope selection; omit for tenant-scoped assets
+        in: header
+        name: x-forge-project-id
         type: string
       - description: Prompt Studio asset ID
         in: path

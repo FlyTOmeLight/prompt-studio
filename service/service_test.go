@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/FlyTOmeLight/forge-tenant-api/sdk/go/tenantv1"
+	"github.com/FlyTOmeLight/server-go/constants"
 	"github.com/FlyTOmeLight/server-go/db"
 	core "github.com/FlyTOmeLight/server-go/pkg"
 	"github.com/google/uuid"
@@ -107,8 +108,10 @@ func TestNewComposableService(t *testing.T) {
 	if err := service.RegisterRoutes(router.Group("/")); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/v1/tenants/tenant/projects/project/prompts", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/prompts", nil)
 	req.Header.Set("Authorization", "Bearer user-key")
+	req.Header.Set(constants.HeaderTenantID, "tenant")
+	req.Header.Set(constants.HeaderProjectID, "project")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"items":[]}` {

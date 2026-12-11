@@ -7,19 +7,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// ProjectPath selects a Forge tenant and project.
-type ProjectPath struct {
-	// TenantID is the Forge tenant ID.
-	TenantID string `json:"-" uri:"tid" form:"-" binding:"required"`
-
-	// ProjectID is the Forge project ID.
-	ProjectID string `json:"-" uri:"pid" form:"-" binding:"required"`
-}
-
-// AssetPath identifies an asset within a project.
+// AssetPath identifies an asset within the selected scope.
 type AssetPath struct {
-	ProjectPath
-
 	// AssetID is the Prompt Studio UUID.
 	AssetID string `json:"-" uri:"id" form:"-" binding:"required"`
 }
@@ -41,22 +30,21 @@ type CreateAssetRequest struct {
 	// PromptType is text or chat for prompts and must be omitted for snippets.
 	PromptType json.RawMessage `json:"promptType,omitempty" swaggertype:"string" enums:"text,chat"`
 
-	// Name is unique by kind in the project, case-insensitively.
+	// Name is unique by kind in the selected scope, case-insensitively.
 	Name string `json:"name" binding:"required,max=128"`
 
 	// Description describes how the asset is used.
 	Description string `json:"description" binding:"max=1024"`
 
-	// ProdRequireAdmin requires project manage access for production releases.
+	// ProdRequireAdmin requires manage access in the selected scope for production releases.
 	ProdRequireAdmin bool `json:"prodRequireAdmin"`
 
 	// Labels are caller-defined metadata.
 	Labels map[string]string `json:"labels"`
 }
 
-// ListAssetsRequest filters assets in a project.
+// ListAssetsRequest filters assets in the selected scope.
 type ListAssetsRequest struct {
-	ProjectPath
 	PageQuery
 
 	// Kind filters to prompts or snippets.
@@ -90,7 +78,7 @@ type UpdateAssetRequest struct {
 	ProdRequireEval *bool `json:"prodRequireEval"`
 }
 
-// AssetResponse describes a project's prompt or snippet.
+// AssetResponse describes a tenant- or project-scoped prompt or snippet.
 type AssetResponse struct {
 	// ID is the unique identifier of this record.
 	ID uuid.UUID `json:"id"`
@@ -98,8 +86,8 @@ type AssetResponse struct {
 	// TenantID is the Forge tenant ID.
 	TenantID string `json:"tenantID"`
 
-	// ProjectID is the Forge project ID.
-	ProjectID *string `json:"projectID"`
+	// ProjectID is the Forge project ID, omitted for tenant-scoped assets.
+	ProjectID *string `json:"projectID,omitempty"`
 
 	// Kind identifies a prompt or snippet.
 	Kind string `json:"kind"`
@@ -122,7 +110,7 @@ type AssetResponse struct {
 	// LatestVersion is the latest published version recorded locally; zero indicates no published version.
 	LatestVersion int64 `json:"latestVersion"`
 
-	// ProdRequireAdmin requires project manage access for production releases.
+	// ProdRequireAdmin requires manage access in the selected scope for production releases.
 	ProdRequireAdmin bool `json:"prodRequireAdmin"`
 
 	// ProdRequireEval records whether production releases require a successful evaluation.
@@ -152,8 +140,8 @@ type ListAssetsResponse struct {
 
 // Dependent identifies a published prompt version that uses a snippet.
 type Dependent struct {
-	// ProjectID is the Forge project ID.
-	ProjectID string `json:"projectID"`
+	// ProjectID is the Forge project ID, omitted for tenant-scoped assets.
+	ProjectID string `json:"projectID,omitempty"`
 
 	// PromptAssetID is the Prompt Studio ID of the referencing prompt.
 	PromptAssetID uuid.UUID `json:"promptAssetID"`

@@ -27,8 +27,11 @@ func (s *Service) resolveSelector(r *request, input promptv1.VersionSelector) (*
 		return nil, artifactError(err)
 	}
 	if resolved.Version == nil || resolved.Artifact.ID != r.asset.ArtifactID ||
-		resolved.Artifact.TenantID != r.identity.TenantID || resolved.Artifact.ProjectID == nil ||
-		*resolved.Artifact.ProjectID != r.identity.ProjectID || resolved.Artifact.Type != kindPrompt ||
+		resolved.Artifact.TenantID != r.identity.TenantID ||
+		!sameProject(
+			resolved.Artifact.ProjectID,
+			r.identity.ProjectID,
+		) || resolved.Artifact.Type != kindPrompt ||
 		resolved.Artifact.UserID != nil {
 		return nil, failure(503, "ArtifactStoreUnavailable", "Artifact Store returned an invalid resolution")
 	}
