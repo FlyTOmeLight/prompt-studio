@@ -1,0 +1,16 @@
+bin/
+.env
+.env.*
+!.env.example
+*.local.json
+*.local.toml
+*.log
+.DS_Store
+.local/
+go.work
+go.work.sum
+__pycache__/
+.venv/
+
+# 项目领域术语属于共享文档。
+!/CONTEXT.md
