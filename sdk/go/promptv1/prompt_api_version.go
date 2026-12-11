@@ -75,7 +75,7 @@ type PublishVersionResponse struct {
 	DraftRetained bool `json:"draftRetained"`
 
 	// DraftRetainedReason describes why the published draft remains available.
-	DraftRetainedReason string `json:"draftRetainedReason,omitempty"`
+	DraftRetainedReason DraftRetainedReason `json:"draftRetainedReason,omitempty" enums:"DeleteNotRequested,DraftRevisionConflict,DraftDeletionFailed"`
 }
 
 // RenderRequest selects a draft, version or alias and supplies template inputs.
@@ -95,7 +95,7 @@ type RenderRequest struct {
 // RenderResponse contains the rendered prompt and its input manifest.
 type RenderResponse struct {
 	// PromptType is text or chat for prompt assets.
-	PromptType promptspec.PromptType `json:"promptType"`
+	PromptType promptspec.PromptType `json:"promptType" enums:"text,chat"`
 
 	// SystemPrompt contains the rendered text for a text prompt.
 	SystemPrompt *string `json:"systemPrompt,omitempty"`

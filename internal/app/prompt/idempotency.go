@@ -11,16 +11,15 @@ import (
 	core "github.com/FlyTOmeLight/server-go/pkg"
 
 	"github.com/FlyTOmeLight/prompt-studio/internal/client"
+	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
-
-const idempotencyKeyHeader = "Idempotency-Key"
 
 // idempotencyKey is evaluated after authorization and before any business work.
 func idempotencyKey(c *core.Context) (string, error) {
-	values := c.Request.Header.Values(idempotencyKeyHeader)
+	values := c.Request.Header.Values(promptv1.HeaderIdempotencyKey)
 	if len(values) != 1 || strings.TrimSpace(values[0]) == "" ||
 		!utf8.ValidString(values[0]) || utf8.RuneCountInString(values[0]) > 64 {
-		return "", invalid("Idempotency-Key must contain 1 to 64 characters")
+		return "", invalid(promptv1.HeaderIdempotencyKey + " must contain 1 to 64 characters")
 	}
 	return values[0], nil
 }

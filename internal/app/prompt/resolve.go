@@ -17,11 +17,11 @@ func (s *Service) resolveSelector(r *request, input promptv1.VersionSelector) (*
 	if input.VersionNumber != nil {
 		return s.versionByNumber(r, *input.VersionNumber)
 	}
-	if !validAlias(*input.Alias) {
+	if !input.Alias.Valid() {
 		return nil, invalid("alias must be staging, preview or production")
 	}
 	resolved, err := s.artifact.Resolve(r.ctx, r.identity, &artifactv1.ResolveRequest{
-		URI: artifactURI(r.asset) + "/aliases/" + url.PathEscape(*input.Alias),
+		URI: artifactURI(r.asset) + "/aliases/" + url.PathEscape(string(*input.Alias)),
 	})
 	if err != nil {
 		return nil, artifactError(err)
@@ -31,15 +31,19 @@ func (s *Service) resolveSelector(r *request, input promptv1.VersionSelector) (*
 		!sameProject(
 			resolved.Artifact.ProjectID,
 			r.identity.ProjectID,
-		) || resolved.Artifact.Type != kindPrompt ||
+		) || resolved.Artifact.Type != artifactType(promptv1.AssetKindPrompt) ||
 		resolved.Artifact.UserID != nil {
-		return nil, failure(503, "ArtifactStoreUnavailable", "Artifact Store returned an invalid resolution")
+		return nil, failure(
+			503,
+			promptv1.CodeArtifactStoreUnavailable,
+			"Artifact Store returned an invalid resolution",
+		)
 	}
 	return resolved.Version, nil
 }
 
 func (s *Service) resolve(r *request, input promptv1.VersionSelector) (*promptv1.ProjectVersion, error) {
-	if r.asset.Kind != kindPrompt {
+	if r.asset.Kind != promptv1.AssetKindPrompt {
 		return nil, invalid("Only prompt assets can be resolved")
 	}
 	v, err := s.resolveSelector(r, input)
@@ -51,7 +55,7 @@ func (s *Service) resolve(r *request, input promptv1.VersionSelector) (*promptv1
 }
 
 func (s *Service) render(r *request, input promptv1.RenderRequest) (*promptv1.RenderResponse, error) {
-	if r.asset.Kind != kindPrompt {
+	if r.asset.Kind != promptv1.AssetKindPrompt {
 		return nil, invalid("Only prompt assets can be rendered")
 	}
 	var p *promptspec.PromptVersionPayload
@@ -63,7 +67,7 @@ func (s *Service) render(r *request, input promptv1.RenderRequest) (*promptv1.Re
 		if err != nil {
 			return nil, err
 		}
-		source, err := parseSource(kindPrompt, d.Payload)
+		source, err := parseSource(promptv1.AssetKindPrompt, d.Payload)
 		if err != nil {
 			return nil, err
 		}

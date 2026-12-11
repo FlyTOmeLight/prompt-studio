@@ -6,10 +6,14 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
 // PromptReleaseAuditInflightIndex admits one pending or unknown transition per asset and alias.
-const PromptReleaseAuditInflightIndex = "CREATE UNIQUE INDEX IF NOT EXISTS uk_prompt_release_audits_inflight ON prompt_release_audits (asset_id, alias) WHERE status IN ('pending', 'unknown')"
+const PromptReleaseAuditInflightIndex = "CREATE UNIQUE INDEX IF NOT EXISTS uk_prompt_release_audits_inflight " +
+	"ON prompt_release_audits (asset_id, alias) WHERE status IN ('" +
+	string(promptv1.ReleaseStatusPending) + "', '" + string(promptv1.ReleaseStatusUnknown) + "')"
 
 // PromptReleaseAudit records the lease and outcome of an alias transition.
 type PromptReleaseAudit struct {
@@ -26,13 +30,13 @@ type PromptReleaseAudit struct {
 	AssetID uuid.UUID `gorm:"type:uuid;not null;index:idx_prompt_release_audits_asset,priority:3"`
 
 	// Alias identifies the staging, preview or production environment.
-	Alias string `gorm:"type:text;not null"`
+	Alias promptv1.ReleaseAlias `gorm:"type:text;not null"`
 
 	// Action is promote or rollback.
-	Action string `gorm:"type:text;not null"`
+	Action promptv1.ReleaseAction `gorm:"type:text;not null"`
 
 	// Status is pending, succeeded, failed or unknown.
-	Status string `gorm:"type:text;not null"`
+	Status promptv1.ReleaseStatus `gorm:"type:text;not null"`
 
 	// LeaseUntil is the deadline for a pending transition before reconciliation can inspect it.
 	LeaseUntil *time.Time `gorm:"type:timestamptz"`

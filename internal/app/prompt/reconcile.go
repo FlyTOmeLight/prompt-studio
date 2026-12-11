@@ -15,7 +15,7 @@ import (
 	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
-func terminalFields(status string, revision *int64, meta auditReplay) map[string]any {
+func terminalFields(status promptv1.ReleaseStatus, revision *int64, meta auditReplay) map[string]any {
 	return map[string]any{
 		"status": status, "lease_until": nil, "resolved_at": gorm.Expr("CURRENT_TIMESTAMP"),
 		"to_alias_revision": revision, "request_fingerprint": meta.encode(),
@@ -52,44 +52,44 @@ func (s *Service) putRelease(
 		&artifactv1.GetArtifactRequest{ArtifactPath: r.path()},
 	)
 	if checkErr != nil || remote.ID != r.asset.ArtifactID || remote.State != artifactv1.ArtifactActive {
-		api := failure(503, "ArtifactStoreUnavailable", "Artifact Store returned an invalid asset")
+		api := failure(503, promptv1.CodeArtifactStoreUnavailable, "Artifact Store returned an invalid asset")
 		if checkErr != nil {
 			api = artifactError(checkErr)
 		} else if remote.ID == r.asset.ArtifactID && remote.State == artifactv1.ArtifactArchived {
 			s.backfillArchivedAt(r.ctx, r.asset.ID, remote.UpdatedAt)
-			api = failure(409, "ArtifactArchived", "Asset is archived")
+			api = failure(409, promptv1.CodeArtifactArchived, "Asset is archived")
 		}
 		meta.Failure = newAuditFailure(api)
 		writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(r.ctx), 5*time.Second)
 		defer cancelWrite()
-		if err := s.db.WithContext(writeCtx).Model(row).Where("status = 'pending'").
-			Updates(terminalFields("failed", nil, meta)).Error; err != nil {
+		if err := s.db.WithContext(writeCtx).Model(row).Where("status = ?", promptv1.ReleaseStatusPending).
+			Updates(terminalFields(promptv1.ReleaseStatusFailed, nil, meta)).Error; err != nil {
 			return nil, failure(
 				503,
-				"ReleaseOutcomeUnknown",
+				promptv1.CodeReleaseOutcomeUnknown,
 				"Release outcome could not be recorded; reconciliation is pending",
 			)
 		}
 		return nil, api
 	}
 	out, err := s.artifact.PutAlias(timeout, r.identity, &artifactv1.PutAliasRequest{
-		AliasPath: artifactv1.AliasPath{ArtifactPath: r.path(), Name: row.Alias},
+		AliasPath: artifactv1.AliasPath{ArtifactPath: r.path(), Name: string(row.Alias)},
 		VersionID: meta.TargetID, ExpectedRevision: &row.FromAliasRevision,
 	})
-	status := "succeeded"
+	status := promptv1.ReleaseStatusSucceeded
 	var revision *int64
 	var upstream *artifactv1.ErrorResponse
 	if err == nil && applied(row, meta, out) && out.ArtifactID == r.asset.ArtifactID &&
-		out.Target.ArtifactID == r.asset.ArtifactID && out.Name == row.Alias {
+		out.Target.ArtifactID == r.asset.ArtifactID && out.Name == string(row.Alias) {
 		revision = &out.Revision
 	} else if err != nil && !client.IsOperationOutcomeUnknown(err) && errors.As(err, &upstream) &&
 		upstream.Status >= 400 && upstream.Status < 500 && upstream.Status != 408 && upstream.Status != 429 {
-		status = "failed"
+		status = promptv1.ReleaseStatusFailed
 		meta.Failure = newAuditFailure(artifactError(err))
 	} else {
 		return nil, failure(
 			503,
-			"ReleaseOutcomeUnknown",
+			promptv1.CodeReleaseOutcomeUnknown,
 			"Release outcome could not be confirmed; reconciliation is pending",
 		)
 	}
@@ -98,17 +98,17 @@ func (s *Service) putRelease(
 	defer cancelWrite()
 	db := s.db.WithContext(ctx)
 	if err := db.Model(row).
-		Where("status = 'pending'").
+		Where("status = ?", promptv1.ReleaseStatusPending).
 		Updates(terminalFields(status, revision, meta)).
 		Error; err != nil {
 		return nil, failure(
 			503,
-			"ReleaseOutcomeUnknown",
+			promptv1.CodeReleaseOutcomeUnknown,
 			"Release outcome could not be recorded; reconciliation is pending",
 		)
 	}
 	if err := db.Take(row, "id = ?", row.ID).Error; err != nil {
-		return nil, failure(503, "ReleaseOutcomeUnknown", "Release outcome could not be read")
+		return nil, failure(503, promptv1.CodeReleaseOutcomeUnknown, "Release outcome could not be read")
 	}
 	return auditStatus(row)
 }
@@ -121,10 +121,10 @@ func applied(row *table.PromptReleaseAudit, meta auditReplay, alias *artifactv1.
 
 // ReconcileExpired checks expired pending releases against Artifact Store.
 func (s *Service) ReconcileExpired(ctx context.Context) error {
-	const eligible = "status = 'pending' AND lease_until < NOW()"
+	const eligible = "status = ? AND lease_until < NOW()"
 	var rows []table.PromptReleaseAudit
 	if err := s.db.WithContext(ctx).
-		Where(eligible).
+		Where(eligible, promptv1.ReleaseStatusPending).
 		Order("lease_until ASC, id ASC").
 		Limit(100).
 		Find(&rows).
@@ -143,12 +143,12 @@ func (s *Service) ReconcileExpired(ctx context.Context) error {
 			failures = append(failures, err)
 			continue
 		}
-		change := s.db.WithContext(ctx).Model(row).Where(eligible).
+		change := s.db.WithContext(ctx).Model(row).Where(eligible, promptv1.ReleaseStatusPending).
 			Where("request_fingerprint = ?", row.RequestFingerprint).Updates(fields)
 		if change.Error != nil {
 			failures = append(failures, change.Error)
 		}
-		if change.RowsAffected == 1 && fields["status"] == "unknown" {
+		if change.RowsAffected == 1 && fields["status"] == promptv1.ReleaseStatusUnknown {
 			logger.Warnf(ctx, "Release audit %s for alias %s requires manual resolution", row.ID, row.Alias)
 		}
 	}
@@ -162,7 +162,7 @@ func (s *Service) reconcile(
 ) (map[string]any, error) {
 	asset, err := table.GetPromptAsset(ctx, s.db, row.TenantID, projectPointer(row.ProjectID), row.AssetID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return map[string]any{"status": "unknown", "lease_until": nil}, nil
+		return map[string]any{"status": promptv1.ReleaseStatusUnknown, "lease_until": nil}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -182,14 +182,16 @@ func (s *Service) reconcile(
 			return map[string]any{"request_fingerprint": meta.encode()}, nil
 		}
 		return map[string]any{
-			"status":              "unknown",
+			"status":              promptv1.ReleaseStatusUnknown,
 			"lease_until":         nil,
 			"request_fingerprint": meta.encode(),
 		}, nil
 	}
 	if current.Revision == row.FromAliasRevision && sameTarget(row.FromVersion, current.Target) {
-		meta.Failure = newAuditFailure(failure(409, "RevisionConflict", "The alias update did not take effect"))
-		return terminalFields("failed", nil, meta), nil
+		meta.Failure = newAuditFailure(
+			failure(409, promptv1.CodeRevisionConflict, "The alias update did not take effect"),
+		)
+		return terminalFields(promptv1.ReleaseStatusFailed, nil, meta), nil
 	}
 	if meta.TargetID == "" && current.Target != nil && current.Target.Sequence == row.ToVersion {
 		// Older audit records store the target number without the remote ID.
@@ -199,9 +201,13 @@ func (s *Service) reconcile(
 		}
 	}
 	if applied(row, meta, current) {
-		return terminalFields("succeeded", &current.Revision, meta), nil
+		return terminalFields(promptv1.ReleaseStatusSucceeded, &current.Revision, meta), nil
 	}
-	return map[string]any{"status": "unknown", "lease_until": nil, "request_fingerprint": meta.encode()}, nil
+	return map[string]any{
+		"status":              promptv1.ReleaseStatusUnknown,
+		"lease_until":         nil,
+		"request_fingerprint": meta.encode(),
+	}, nil
 }
 
 func sameTarget(previous *int64, target *artifactv1.VersionIdentity) bool {

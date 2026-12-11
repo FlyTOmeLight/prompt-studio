@@ -47,7 +47,7 @@ type DraftResponse struct {
 	AssetID string `json:"assetID"`
 
 	// Kind identifies a prompt or snippet.
-	Kind string `json:"kind"`
+	Kind AssetKind `json:"kind" enums:"prompt,snippet"`
 }
 
 // CreateDraftRequest initializes a draft from source or a published version.

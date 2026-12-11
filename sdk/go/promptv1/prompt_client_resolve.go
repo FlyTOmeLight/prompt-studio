@@ -20,6 +20,8 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
+const legacyRequestIDHeader = "X-Request-ID"
+
 type aliasValue struct {
 	result  []byte
 	expires time.Time
@@ -127,7 +129,7 @@ func (opt resolveOptions) resolveFallback(req ResolveRequest, cause error) (*Res
 		return nil, err
 	}
 	return &ResolveResponse{
-		ProjectVersion: ProjectVersion{AssetID: req.AssetID, Kind: "prompt", PromptPayload: &payload},
+		ProjectVersion: ProjectVersion{AssetID: req.AssetID, Kind: AssetKindPrompt, PromptPayload: &payload},
 		FallbackUsed:   true,
 	}, nil
 }
@@ -146,8 +148,7 @@ func validateRequest(req ResolveRequest) error {
 		}
 	}
 	if req.Alias != "" {
-		if req.VersionNumber == 0 &&
-			(req.Alias == "staging" || req.Alias == "preview" || req.Alias == "production") {
+		if req.VersionNumber == 0 && req.Alias.Valid() {
 			return nil
 		}
 	} else if req.VersionNumber > 0 {
@@ -179,7 +180,13 @@ func (c *Client) refreshAlias(ctx context.Context, req ResolveRequest) {
 // waiting independently, while the client owns the remote request lifetime.
 func (c *Client) start(parent context.Context, req ResolveRequest) <-chan singleflight.Result {
 	key := strings.Join(
-		[]string{req.TenantID, req.ProjectID, req.AssetID, req.Alias, strconv.FormatInt(req.VersionNumber, 10)},
+		[]string{
+			req.TenantID,
+			req.ProjectID,
+			req.AssetID,
+			string(req.Alias),
+			strconv.FormatInt(req.VersionNumber, 10),
+		},
 		"\x00",
 	)
 	return c.flights.DoChan(key, func() (any, error) {
@@ -253,7 +260,7 @@ func (c *Client) fetch(ctx context.Context, req ResolveRequest) ([]byte, Project
 		request.SetHeader(constants.HeaderProjectID, req.ProjectID)
 	}
 	if req.Alias != "" {
-		request.SetQueryParam("alias", req.Alias)
+		request.SetQueryParam("alias", string(req.Alias))
 	} else {
 		request.SetQueryParam("version", strconv.FormatInt(req.VersionNumber, 10))
 	}
@@ -284,7 +291,7 @@ func (c *Client) fetch(ctx context.Context, req ResolveRequest) ([]byte, Project
 			detail.RequestID = raw.Header.Get(constants.HeaderRequestID)
 		}
 		if detail.RequestID == "" {
-			detail.RequestID = raw.Header.Get("X-Request-ID")
+			detail.RequestID = raw.Header.Get(legacyRequestIDHeader)
 		}
 		if raw.StatusCode >= 500 || raw.StatusCode == http.StatusTooManyRequests {
 			return nil, version, &unavailableError{cause: detail}
@@ -306,12 +313,19 @@ func (c *Client) fetch(ctx context.Context, req ResolveRequest) ([]byte, Project
 		return nil, version, err
 	}
 	uri, err := promptspec.ParseArtifactURI(version.VersionURI)
-	if err != nil || version.AssetID != req.AssetID || version.Kind != "prompt" || version.PromptPayload == nil ||
+	if err != nil ||
+		version.AssetID != req.AssetID ||
+		version.Kind != AssetKindPrompt ||
+		version.PromptPayload == nil ||
 		version.PromptPayload.SchemaVersion != promptspec.PromptSchemaVersion ||
 		version.PromptPayload.TemplateSyntax != promptspec.TemplateSyntax ||
-		version.Number < 1 || (req.VersionNumber > 0 && req.VersionNumber != version.Number) ||
-		version.VersionID == "" || uri.VersionID != version.VersionID || uri.ArtifactType != "prompt" ||
-		uri.TenantID != req.TenantID || uri.ProjectID != req.ProjectID {
+		version.Number < 1 ||
+		(req.VersionNumber > 0 && req.VersionNumber != version.Number) ||
+		version.VersionID == "" ||
+		uri.VersionID != version.VersionID ||
+		uri.ArtifactType != string(AssetKindPrompt) ||
+		uri.TenantID != req.TenantID ||
+		uri.ProjectID != req.ProjectID {
 		return nil, version, errors.New("invalid or out-of-scope prompt resolution")
 	}
 	return data, version, nil

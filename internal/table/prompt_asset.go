@@ -4,8 +4,11 @@ import (
 	"context"
 	"time"
 
+	"github.com/FlyTOmeLight/prompt-studio/pkg/promptspec"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
 const (
@@ -28,10 +31,10 @@ type PromptAsset struct {
 	ProjectID *string `gorm:"type:text"`
 
 	// Kind identifies a prompt or snippet.
-	Kind string `gorm:"type:text;not null"`
+	Kind promptv1.AssetKind `gorm:"type:text;not null"`
 
 	// PromptType is text or chat for prompt assets.
-	PromptType *string `gorm:"type:text"`
+	PromptType *promptspec.PromptType `gorm:"type:text"`
 
 	// Name is the human-readable asset name.
 	Name string `gorm:"type:text;not null"`

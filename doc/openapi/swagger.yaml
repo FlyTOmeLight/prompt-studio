@@ -192,6 +192,10 @@ definitions:
     properties:
       alias:
         description: Alias identifies the staging, preview or production environment.
+        enum:
+        - staging
+        - preview
+        - production
         type: string
       revision:
         description: Revision is the alias revision; zero indicates that it has never
@@ -236,6 +240,9 @@ definitions:
         type: string
       kind:
         description: Kind identifies a prompt or snippet.
+        enum:
+        - prompt
+        - snippet
         type: string
       labels:
         additionalProperties:
@@ -263,6 +270,9 @@ definitions:
         type: string
       promptType:
         description: PromptType is text or chat for prompt assets.
+        enum:
+        - text
+        - chat
         type: string
       tenantID:
         description: TenantID is the Forge tenant ID.
@@ -404,6 +414,11 @@ definitions:
         description: Aliases lists release aliases that point to the referencing prompt
           version.
         items:
+          description: Alias identifies the staging, preview or production environment.
+          enum:
+          - staging
+          - preview
+          - production
           type: string
         type: array
       projectID:
@@ -455,6 +470,9 @@ definitions:
         type: string
       kind:
         description: Kind identifies a prompt or snippet.
+        enum:
+        - prompt
+        - snippet
         type: string
       promptSource:
         $ref: '#/definitions/promptspec.PromptSourcePayload'
@@ -546,6 +564,9 @@ definitions:
         type: string
       kind:
         description: Kind identifies a prompt or snippet.
+        enum:
+        - prompt
+        - snippet
         type: string
       number:
         description: Number is the positive sequence number assigned at publication.
@@ -601,6 +622,10 @@ definitions:
       draftRetainedReason:
         description: DraftRetainedReason describes why the published draft remains
           available.
+        enum:
+        - DeleteNotRequested
+        - DraftRevisionConflict
+        - DraftDeletionFailed
         type: string
       version:
         $ref: '#/definitions/promptv1.ProjectVersion'
@@ -609,12 +634,19 @@ definitions:
     properties:
       action:
         description: Action is promote or rollback.
+        enum:
+        - promote
+        - rollback
         type: string
       actorID:
         description: ActorID identifies the verified actor who requested the transition.
         type: string
       alias:
         description: Alias identifies the staging, preview or production environment.
+        enum:
+        - staging
+        - preview
+        - production
         type: string
       assetID:
         description: AssetID is the Prompt Studio asset ID.
@@ -657,6 +689,11 @@ definitions:
         type: string
       status:
         description: Status is pending, succeeded, failed or unknown.
+        enum:
+        - pending
+        - succeeded
+        - failed
+        - unknown
         type: string
       tenantID:
         description: TenantID is the Forge tenant ID.
@@ -691,6 +728,10 @@ definitions:
       alias:
         description: Alias selects staging, preview or production. Omit when versionNumber
           is supplied.
+        enum:
+        - staging
+        - preview
+        - production
         type: string
       draftID:
         description: DraftID selects an editable draft to compile and render.
@@ -728,6 +769,9 @@ definitions:
         type: object
       promptType:
         description: PromptType is text or chat for prompt assets.
+        enum:
+        - text
+        - chat
         type: string
       systemPrompt:
         description: SystemPrompt contains the rendered text for a text prompt.
@@ -743,7 +787,8 @@ definitions:
         maxLength: 512
         type: string
       resolvedStatus:
-        description: Status is the verified terminal status, succeeded or failed.
+        description: ResolvedStatus is the verified terminal status, succeeded or
+          failed.
         enum:
         - succeeded
         - failed
@@ -841,6 +886,10 @@ definitions:
       alias:
         description: Alias selects staging, preview or production. Omit when versionNumber
           is supplied.
+        enum:
+        - staging
+        - preview
+        - production
         type: string
       versionNumber:
         description: VersionNumber selects an immutable version. Omit when alias is

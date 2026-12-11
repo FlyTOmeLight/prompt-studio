@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,7 +20,7 @@ import (
 
 	"github.com/FlyTOmeLight/artifact-go/sdk/go/artifactv1"
 	"github.com/FlyTOmeLight/forge-tenant-api/sdk/go/tenantv1"
-	"github.com/FlyTOmeLight/server-go/apierr"
+	"github.com/FlyTOmeLight/prompt-studio/pkg/promptspec"
 	"github.com/FlyTOmeLight/server-go/constants"
 	"github.com/FlyTOmeLight/server-go/db"
 	_ "github.com/FlyTOmeLight/server-go/db/postgres"
@@ -36,6 +37,10 @@ import (
 )
 
 const assetsPath = "/v1/prompts"
+
+func testReleasePath(assetPath string, alias promptv1.ReleaseAlias, action promptv1.ReleaseAction) string {
+	return assetPath + "/aliases/" + string(alias) + "/" + string(action)
+}
 
 func testDatabase(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -117,16 +122,16 @@ func requestScopedHTTP(
 	}
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(constants.HeaderAuthorization, "Bearer "+token)
 	}
 	if key != "" {
-		req.Header.Set("Idempotency-Key", key)
+		req.Header.Set(promptv1.HeaderIdempotencyKey, key)
 	}
 	req.Header.Set(constants.HeaderTenantID, "tenant")
 	if project != "" {
 		req.Header.Set(constants.HeaderProjectID, project)
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(constants.HeaderContentType, "application/json")
 	resp := httptest.NewRecorder()
 	router.ServeHTTP(resp, req)
 	return resp
@@ -145,7 +150,7 @@ func expect[T any](t *testing.T, rec *httptest.ResponseRecorder, status int) T {
 }
 
 type testErrorResponse struct {
-	apierr.Error
+	promptv1.ErrorResponse
 	Details map[string]any `json:"details"`
 }
 
@@ -161,7 +166,7 @@ func expectCode(t *testing.T, rec *httptest.ResponseRecorder, status int, code s
 func expectAuthCode(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) {
 	t.Helper()
 	output := expect[struct {
-		apierr.Error
+		promptv1.ErrorResponse
 		Legacy json.RawMessage `json:"error"`
 	}](t, rec, status)
 	if len(output.Legacy) != 0 || output.RequestID == "" || output.StatusCode != status {
@@ -194,9 +199,9 @@ func TestM1RoutesAuthenticateBeforeBusiness(t *testing.T) {
 		{method: "GET", path: a + "/resolve"},
 		{method: "POST", path: a + "/resolve"},
 		{method: "GET", path: a + "/aliases"},
-		{method: "POST", path: a + "/aliases/production/compatibility"},
-		{method: "POST", path: a + "/aliases/production/promote"},
-		{method: "POST", path: a + "/aliases/production/rollback"},
+		{method: "POST", path: a + "/aliases/" + string(promptv1.AliasProduction) + "/compatibility"},
+		{method: "POST", path: testReleasePath(a, promptv1.AliasProduction, promptv1.ReleaseActionPromote)},
+		{method: "POST", path: testReleasePath(a, promptv1.AliasProduction, promptv1.ReleaseActionRollback)},
 		{method: "GET", path: a + "/audits"},
 		{method: "POST", path: a + "/audits/id/resolve"},
 	} {
@@ -206,7 +211,7 @@ func TestM1RoutesAuthenticateBeforeBusiness(t *testing.T) {
 				t,
 				requestHTTP(router, tc.method, tc.path, "denied-key", "", nil),
 				403,
-				"ACCESS_DENIED",
+				promptv1.CodeAccessDenied,
 			)
 			expectAuthCode(
 				t,
@@ -218,7 +223,7 @@ func TestM1RoutesAuthenticateBeforeBusiness(t *testing.T) {
 				t,
 				requestHTTP(router, tc.method, tc.path, "unavailable-key", "", nil),
 				503,
-				"IDENTITY_UNAVAILABLE",
+				promptv1.CodeIdentityUnavailable,
 			)
 			for _, scope := range []struct {
 				tenant   []string
@@ -234,15 +239,25 @@ func TestM1RoutesAuthenticateBeforeBusiness(t *testing.T) {
 				req := httptest.NewRequest(tc.method, tc.path, nil)
 				req.Header[http.CanonicalHeaderKey(constants.HeaderTenantID)] = scope.tenant
 				req.Header[http.CanonicalHeaderKey(constants.HeaderProjectID)] = scope.projects
-				req.Header.Set("Authorization", "Bearer writer-key")
+				req.Header.Set(constants.HeaderAuthorization, "Bearer writer-key")
 				rec := httptest.NewRecorder()
 				router.ServeHTTP(rec, req)
 				expectAuthCode(t, rec, 400, scope.code)
 			}
 		})
 	}
-	expectCode(t, requestHTTP(router, "POST", assetsPath, "writer-key", "", nil), 400, "InvalidParameter")
-	expectAuthCode(t, requestHTTP(router, "POST", a+"/archive", "writer-key", "", nil), 403, "ACCESS_DENIED")
+	expectCode(
+		t,
+		requestHTTP(router, "POST", assetsPath, "writer-key", "", nil),
+		400,
+		promptv1.CodeInvalidParameter,
+	)
+	expectAuthCode(
+		t,
+		requestHTTP(router, "POST", a+"/archive", "writer-key", "", nil),
+		403,
+		promptv1.CodeAccessDenied,
+	)
 }
 
 func TestM1HTTPWorkflow(t *testing.T) {
@@ -269,23 +284,31 @@ func TestM1HTTPWorkflow(t *testing.T) {
 			"POST",
 			assetsPath,
 			"invalid",
-			map[string]any{"kind": "snippet", "name": "bad", "promptType": "text"},
+			map[string]any{
+				"kind":       promptv1.AssetKindSnippet,
+				"name":       "bad",
+				"promptType": promptspec.TypeText,
+			},
 		),
 		400,
-		"InvalidParameter",
+		promptv1.CodeInvalidParameter,
 	)
 	expectCode(
 		t,
 		write("POST", assetsPath, "invalid", promptv1.CreateAssetRequest{
-			Kind: "snippet", Name: "bad", PromptType: json.RawMessage("null"),
+			Kind: promptv1.AssetKindSnippet, Name: "bad", PromptType: json.RawMessage("null"),
 		}),
 		400,
-		"InvalidParameter",
+		promptv1.CodeInvalidParameter,
 	)
-	assetInput := map[string]any{"kind": "prompt", "promptType": "text", "name": "Support.V1"}
+	assetInput := map[string]any{
+		"kind":       promptv1.AssetKindPrompt,
+		"promptType": promptspec.TypeText,
+		"name":       "Support.V1",
+	}
 	a := expect[promptv1.AssetResponse](t, write("POST", assetsPath, "create", assetInput), 201)
 	again := expect[promptv1.AssetResponse](t, write("POST", assetsPath, "create", assetInput), 201)
-	if a.ID != again.ID || a.LatestVersion != 0 || a.Kind != "prompt" {
+	if a.ID != again.ID || a.LatestVersion != 0 || a.Kind != promptv1.AssetKindPrompt {
 		t.Fatalf("asset replay %+v / %+v", a, again)
 	}
 	expectCode(
@@ -294,10 +317,14 @@ func TestM1HTTPWorkflow(t *testing.T) {
 			"POST",
 			assetsPath,
 			"create",
-			map[string]any{"kind": "prompt", "promptType": "text", "name": "different"},
+			map[string]any{
+				"kind":       promptv1.AssetKindPrompt,
+				"promptType": promptspec.TypeText,
+				"name":       "different",
+			},
 		),
 		409,
-		"IdempotentParameterMismatch",
+		promptv1.CodeIdempotentParameterMismatch,
 	)
 	expectCode(
 		t,
@@ -306,14 +333,14 @@ func TestM1HTTPWorkflow(t *testing.T) {
 			assetsPath,
 			"create",
 			map[string]any{
-				"kind":        "prompt",
-				"promptType":  "text",
+				"kind":        promptv1.AssetKindPrompt,
+				"promptType":  promptspec.TypeText,
 				"name":        "Support.V1",
 				"description": "changed",
 			},
 		),
 		409,
-		"IdempotentParameterMismatch",
+		promptv1.CodeIdempotentParameterMismatch,
 	)
 	expectCode(
 		t,
@@ -321,20 +348,34 @@ func TestM1HTTPWorkflow(t *testing.T) {
 			"POST",
 			assetsPath,
 			"another",
-			map[string]any{"kind": "prompt", "promptType": "text", "name": "support.v1"},
+			map[string]any{
+				"kind":       promptv1.AssetKindPrompt,
+				"promptType": promptspec.TypeText,
+				"name":       "support.v1",
+			},
 		),
 		409,
-		"ResourceAlreadyExists",
+		promptv1.CodeResourceAlreadyExists,
 	)
 	path := assetsPath + "/" + a.ID.String()
-	expectCode(t, requestScopedHTTP(router, "GET", path, "writer-key", "", "other", nil), 404, "ResourceNotFound")
+	expectCode(
+		t,
+		requestScopedHTTP(router, "GET", path, "writer-key", "", "other", nil),
+		404,
+		promptv1.CodeResourceNotFound,
+	)
 	expectCode(
 		t,
 		write("PATCH", path, "", map[string]any{"prodRequireAdmin": true}),
 		403,
-		"ForbiddenManageRequired",
+		promptv1.CodeForbiddenManageRequired,
 	)
-	expectCode(t, write("PATCH", path, "", map[string]any{"prodRequireEval": true}), 400, "FeatureNotEnabled")
+	expectCode(
+		t,
+		write("PATCH", path, "", map[string]any{"prodRequireEval": true}),
+		400,
+		promptv1.CodeFeatureNotEnabled,
+	)
 	patched := expect[promptv1.AssetResponse](
 		t,
 		admin(
@@ -351,7 +392,16 @@ func TestM1HTTPWorkflow(t *testing.T) {
 	)
 	listed := expect[promptv1.ListAssetsResponse](
 		t,
-		write("GET", assetsPath+"?kind=prompt&promptType=text&query=current&limit=1", "", nil),
+		write(
+			"GET",
+			assetsPath+"?kind="+string(
+				promptv1.AssetKindPrompt,
+			)+"&promptType="+string(
+				promptspec.TypeText,
+			)+"&query=current&limit=1",
+			"",
+			nil,
+		),
 		200,
 	)
 	if patched.Name != "Support.Current" || patched.Labels["team"] != "support" || !patched.ProdRequireAdmin ||
@@ -361,7 +411,12 @@ func TestM1HTTPWorkflow(t *testing.T) {
 
 	snippet := expect[promptv1.AssetResponse](
 		t,
-		write("POST", assetsPath, "snippet", promptv1.CreateAssetRequest{Kind: "snippet", Name: "Rules"}),
+		write(
+			"POST",
+			assetsPath,
+			"snippet",
+			promptv1.CreateAssetRequest{Kind: promptv1.AssetKindSnippet, Name: "Rules"},
+		),
 		201,
 	)
 	const historicalSnippetID = "d3fd09bf-083c-8af4-bbd1-c28fdace19f4"
@@ -413,7 +468,7 @@ func TestM1HTTPWorkflow(t *testing.T) {
 				"draftID": blankDraft.DraftID, "expectedDraftRevision": blankDraft.Revision,
 			}),
 			400,
-			"InvalidParameter",
+			promptv1.CodeInvalidParameter,
 		)
 		if draftErr.Details["field"] != "body.template" {
 			t.Fatalf("empty draft text error %+v", draftErr)
@@ -422,7 +477,7 @@ func TestM1HTTPWorkflow(t *testing.T) {
 			t,
 			write("POST", path+"/versions", fmt.Sprintf("empty-inline-%d", i), payload),
 			400,
-			"InvalidParameter",
+			promptv1.CodeInvalidParameter,
 		)
 		if err.Details["field"] != "body.template" {
 			t.Fatalf("empty text error %+v", err)
@@ -444,7 +499,7 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		)
 	}
 	expectCode(t, write("POST", path+"/versions", "cross", inline(makeSource("{{> rules}} Hi {{name}}",
-		strings.Replace(uri, "/project/", "/other/", 1), false))), 400, "SnippetReferenceInvalid")
+		strings.Replace(uri, "/project/", "/other/", 1), false))), 400, promptv1.CodeSnippetReferenceInvalid)
 	expectCode(
 		t,
 		write(
@@ -454,7 +509,7 @@ func TestM1HTTPWorkflow(t *testing.T) {
 			inline(makeSource("Hi {{name}} "+"AKIA"+"ABCDEFGHIJKLMNOP", "", false)),
 		),
 		400,
-		"SecretDetected",
+		promptv1.CodeSecretDetected,
 	)
 	expectCode(
 		t,
@@ -465,7 +520,7 @@ func TestM1HTTPWorkflow(t *testing.T) {
 			inline(makeSource("{{name}}"+strings.Repeat("a", 128<<10), "", false)),
 		),
 		413,
-		"PayloadTooLarge",
+		promptv1.CodePayloadTooLarge,
 	)
 	d := expect[promptv1.DraftResponse](t, write("POST", path+"/drafts", "draft", inline(v1source)), 201)
 	draftPath := path + "/drafts/" + d.DraftID
@@ -497,7 +552,7 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		t,
 		write("PUT", draftPath, "stale", map[string]any{"promptSource": v1source, "expectedRevision": 2}),
 		409,
-		"RevisionConflict",
+		promptv1.CodeRevisionConflict,
 	)
 	d = expect[promptv1.DraftResponse](
 		t,
@@ -524,11 +579,11 @@ func TestM1HTTPWorkflow(t *testing.T) {
 	peer.mu.Unlock()
 	publish := map[string]any{"draftID": d.DraftID, "expectedDraftRevision": d.Revision, "commitMessage": "initial"}
 	v1 := expect[promptv1.PublishVersionResponse](t, write("POST", path+"/versions", "publish", publish), 201)
-	if !v1.DraftRetained || v1.DraftRetainedReason != "DraftRevisionConflict" ||
+	if !v1.DraftRetained || v1.DraftRetainedReason != promptv1.DraftRetainedRevisionConflict ||
 		v1.Version.PromptPayload.CompiledTemplate != "Be concise. Hi {{name}}" {
 		t.Fatalf("two-step publication %+v", v1)
 	}
-	expectCode(t, write("DELETE", draftPath+"?expectedRevision=2", "", nil), 409, "RevisionConflict")
+	expectCode(t, write("DELETE", draftPath+"?expectedRevision=2", "", nil), 409, promptv1.CodeRevisionConflict)
 	expect[any](t, write("DELETE", draftPath+"?expectedRevision=3", "", nil), 204)
 	replay := expect[promptv1.PublishVersionResponse](t, write("POST", path+"/versions", "publish", publish), 201)
 	if replay.Version.VersionID != v1.Version.VersionID || replay.DraftRetained {
@@ -539,7 +594,12 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		"expectedDraftRevision": d.Revision,
 		"commitMessage":         "different",
 	}
-	expectCode(t, write("POST", path+"/versions", "publish", changed), 409, "IdempotentParameterMismatch")
+	expectCode(
+		t,
+		write("POST", path+"/versions", "publish", changed),
+		409,
+		promptv1.CodeIdempotentParameterMismatch,
+	)
 	clone := expect[promptv1.DraftResponse](
 		t,
 		write("POST", path+"/drafts", "clone", map[string]any{"sourceVersionNumber": 1}),
@@ -550,7 +610,7 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		t.Fatalf("cloned draft %+v", clone)
 	}
 	clonePath := path + "/drafts/" + clone.DraftID
-	expectCode(t, write("DELETE", clonePath, "", nil), 400, "InvalidParameter")
+	expectCode(t, write("DELETE", clonePath, "", nil), 400, promptv1.CodeInvalidParameter)
 	var form bytes.Buffer
 	multipartForm := multipart.NewWriter(&form)
 	if err := multipartForm.WriteField("expectedRevision", "1"); err != nil {
@@ -566,11 +626,11 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		req := httptest.NewRequest("DELETE", clonePath, strings.NewReader(tc.body))
 		req.Header.Set(constants.HeaderTenantID, "tenant")
 		req.Header.Set(constants.HeaderProjectID, "project")
-		req.Header.Set("Authorization", "Bearer writer-key")
-		req.Header.Set("Content-Type", tc.contentType)
+		req.Header.Set(constants.HeaderAuthorization, "Bearer writer-key")
+		req.Header.Set(constants.HeaderContentType, tc.contentType)
 		res := httptest.NewRecorder()
 		router.ServeHTTP(res, req)
-		expectCode(t, res, 400, "InvalidParameter")
+		expectCode(t, res, 400, promptv1.CodeInvalidParameter)
 	}
 	expect[any](t, write("DELETE", clonePath+"?expectedRevision=1", "", nil), 204)
 
@@ -613,12 +673,12 @@ func TestM1HTTPWorkflow(t *testing.T) {
 	if detail.LatestVersion != 2 {
 		t.Fatalf("latest version %+v", detail)
 	}
-	expectCode(t, write("GET", path+"/resolve?alias=latest", "", nil), 400, "InvalidParameter")
+	expectCode(t, write("GET", path+"/resolve?alias=latest", "", nil), 400, promptv1.CodeInvalidParameter)
 	expectCode(
 		t,
 		write("POST", path+"/aliases/latest/compatibility", "", map[string]int{"targetVersion": 1}),
 		400,
-		"InvalidParameter",
+		promptv1.CodeInvalidParameter,
 	)
 	peer.mu.Lock()
 	reads := peer.aliasReads
@@ -634,13 +694,13 @@ func TestM1HTTPWorkflow(t *testing.T) {
 
 	aliasPath := path + "/aliases"
 	now := time.Now().UTC()
-	deletedKey := a.ArtifactID + "/preview"
+	deletedKey := a.ArtifactID + "/" + string(promptv1.AliasPreview)
 	peer.mu.Lock()
 	if got := peer.aliasReads - reads; got != 3 {
 		t.Errorf("upstream alias reads with no audit = %d, want 3", got)
 	}
 	peer.aliases[deletedKey] = artifactv1.AliasResponse{
-		ArtifactID: a.ArtifactID, Name: "preview", Revision: 7, DeletedAt: &now,
+		ArtifactID: a.ArtifactID, Name: string(promptv1.AliasPreview), Revision: 7, DeletedAt: &now,
 	}
 	peer.mu.Unlock()
 	missing := expect[promptv1.ListAliasesResponse](t, write("GET", aliasPath, "", nil), 200)
@@ -651,22 +711,39 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		missing.Items[1].Revision != 7 || missing.Items[1].UpdatedAt != nil {
 		t.Fatalf("aliases %+v", missing)
 	}
-	prod := aliasPath + "/production"
+	prod := aliasPath + "/" + string(promptv1.AliasProduction)
+	promoteProd := testReleasePath(path, promptv1.AliasProduction, promptv1.ReleaseActionPromote)
+	rollbackProd := testReleasePath(path, promptv1.AliasProduction, promptv1.ReleaseActionRollback)
 	targetOne := map[string]any{"targetVersion": 1}
 	targetTwo := map[string]any{"targetVersion": 2}
-	expectCode(t, write("POST", prod+"/promote", "prod", targetOne), 403, "ForbiddenManageRequired")
-	release := expect[promptv1.ReleaseAudit](t, admin("POST", prod+"/promote", "prod", targetOne), 200)
-	if release.Status != "succeeded" || release.ToAliasRevision == nil || *release.ToAliasRevision != 1 {
+	expectCode(
+		t,
+		write("POST", promoteProd, "prod", targetOne),
+		403,
+		promptv1.CodeForbiddenManageRequired,
+	)
+	release := expect[promptv1.ReleaseAudit](
+		t,
+		admin("POST", promoteProd, "prod", targetOne),
+		200,
+	)
+	if release.Status != promptv1.ReleaseStatusSucceeded || release.ToAliasRevision == nil ||
+		*release.ToAliasRevision != 1 {
 		t.Fatalf("release %+v", release)
 	}
 	if got := expect[promptv1.ReleaseAudit](
 		t,
-		admin("POST", prod+"/promote", "prod", targetOne),
+		admin("POST", promoteProd, "prod", targetOne),
 		200,
 	); got.ID != release.ID {
 		t.Fatal("release replay changed audit")
 	}
-	expectCode(t, admin("POST", prod+"/promote", "prod", targetTwo), 409, "IdempotentParameterMismatch")
+	expectCode(
+		t,
+		admin("POST", promoteProd, "prod", targetTwo),
+		409,
+		promptv1.CodeIdempotentParameterMismatch,
+	)
 	aliases := expect[promptv1.ListAliasesResponse](t, write("GET", aliasPath, "", nil), 200)
 	updated := aliases.Items[2].UpdatedAt
 	if release.ResolvedAt == nil || updated == nil || !updated.Equal(*release.ResolvedAt) {
@@ -680,7 +757,7 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		write("GET", snippetPath+"/dependents", "", nil),
 		200,
 	)
-	if len(active.ActiveItems) != 1 || active.ActiveItems[0].Aliases[0] != "production" {
+	if len(active.ActiveItems) != 1 || active.ActiveItems[0].Aliases[0] != promptv1.AliasProduction {
 		t.Fatalf("active dependents %+v", active)
 	}
 	peer.mu.Lock()
@@ -690,7 +767,7 @@ func TestM1HTTPWorkflow(t *testing.T) {
 	peer.mu.Unlock()
 	parsed := expect[promptv1.ProjectVersion](
 		t,
-		write("POST", path+"/resolve", "", map[string]string{"alias": "production"}),
+		write("POST", path+"/resolve", "", map[string]string{"alias": string(promptv1.AliasProduction)}),
 		200,
 	)
 	if parsed.Number != 1 {
@@ -709,7 +786,7 @@ func TestM1HTTPWorkflow(t *testing.T) {
 			TenantID:  "tenant",
 			ProjectID: "project",
 			AssetID:   a.ID.String(),
-			Alias:     "production",
+			Alias:     promptv1.AliasProduction,
 		},
 	)
 	if err != nil || sdkResult.VersionURI != parsed.VersionURI {
@@ -726,7 +803,12 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		t.Fatalf("compatibility %+v", comparison)
 	}
 	expect[promptv1.AssetResponse](t, admin("PATCH", path, "", map[string]any{"prodRequireAdmin": false}), 200)
-	blocked := expectCode(t, write("POST", prod+"/promote", "incompatible", targetTwo), 409, "SchemaIncompatible")
+	blocked := expectCode(
+		t,
+		write("POST", promoteProd, "incompatible", targetTwo),
+		409,
+		promptv1.CodeSchemaIncompatible,
+	)
 	if blocked.Details["breakingChanges"] == nil || blocked.Details["warnings"] == nil {
 		t.Fatalf("compatibility details %+v", blocked.Details)
 	}
@@ -734,51 +816,56 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		t,
 		admin(
 			"POST",
-			prod+"/promote",
+			promoteProd,
 			"invalid-force",
 			map[string]any{"targetVersion": 2, "force": true, "reason": " "},
 		),
 		400,
-		"InvalidParameter",
+		promptv1.CodeInvalidParameter,
 	)
 	expectCode(
 		t,
 		write(
 			"POST",
-			aliasPath+"/preview/promote",
+			testReleasePath(path, promptv1.AliasPreview, promptv1.ReleaseActionPromote),
 			"force",
 			map[string]any{"targetVersion": 2, "force": true, "reason": "migration"},
 		),
 		403,
-		"ForbiddenManageRequired",
+		promptv1.CodeForbiddenManageRequired,
 	)
 	expect[promptv1.ReleaseAudit](
 		t,
 		admin(
 			"POST",
-			prod+"/promote",
+			promoteProd,
 			"force",
 			map[string]any{"targetVersion": 2, "force": true, "reason": "migration"},
 		),
 		200,
 	)
-	expectCode(t, admin("POST", prod+"/rollback", "missing-reason", targetOne), 400, "InvalidParameter")
+	expectCode(
+		t,
+		admin("POST", rollbackProd, "missing-reason", targetOne),
+		400,
+		promptv1.CodeInvalidParameter,
+	)
 	expectCode(
 		t,
 		admin(
 			"POST",
-			prod+"/rollback",
+			rollbackProd,
 			"incompatible-rollback",
 			map[string]any{"targetVersion": 1, "reason": "rollback"},
 		),
 		409,
-		"SchemaIncompatible",
+		promptv1.CodeSchemaIncompatible,
 	)
 	expect[promptv1.ReleaseAudit](
 		t,
 		admin(
 			"POST",
-			prod+"/rollback",
+			rollbackProd,
 			"rollback",
 			map[string]any{"targetVersion": 1, "force": true, "reason": "rollback"},
 		),
@@ -789,8 +876,8 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		exerciseLeases(t, database, peer, controller, router, path, a)
 	})
 
-	for _, alias := range []string{"staging", "preview"} {
-		env := aliasPath + "/" + alias
+	for _, alias := range []promptv1.ReleaseAlias{promptv1.AliasStaging, promptv1.AliasPreview} {
+		env := aliasPath + "/" + string(alias)
 		check := expect[promptv1.CompatibilityResponse](
 			t,
 			write("POST", env+"/compatibility", "", targetTwo),
@@ -799,39 +886,58 @@ func TestM1HTTPWorkflow(t *testing.T) {
 		if check.Compatible || len(check.BreakingChanges) == 0 {
 			t.Fatalf("%s promptv1.CompatibilityResponse preview %+v", alias, check)
 		}
-		expect[promptv1.ReleaseAudit](t, write("POST", env+"/promote", "unforced", targetTwo), 200)
+		expect[promptv1.ReleaseAudit](
+			t,
+			write("POST", env+"/"+string(promptv1.ReleaseActionPromote), "unforced", targetTwo),
+			200,
+		)
 	}
 	history = expect[struct{ ActiveItems, HistoricalItems []promptv1.Dependent }](
 		t,
 		write("GET", snippetPath+"/dependents", "", nil),
 		200,
 	)
-	if len(history.ActiveItems) != 1 || strings.Join(history.ActiveItems[0].Aliases, ",") != "production" {
+	if len(history.ActiveItems) != 1 ||
+		!slices.Equal(history.ActiveItems[0].Aliases, []promptv1.ReleaseAlias{promptv1.AliasProduction}) {
 		t.Fatalf("dependents used an older succeeded audit: %+v", history)
 	}
-	for _, alias := range []string{"staging", "preview"} {
+	for _, alias := range []promptv1.ReleaseAlias{promptv1.AliasStaging, promptv1.AliasPreview} {
 		expect[promptv1.ReleaseAudit](
 			t,
-			write("POST", aliasPath+"/"+alias+"/rollback", "unforced", map[string]any{
-				"targetVersion": 1, "reason": "rollback",
-			}),
+			write(
+				"POST",
+				testReleasePath(path, alias, promptv1.ReleaseActionRollback),
+				"unforced",
+				map[string]any{
+					"targetVersion": 1, "reason": "rollback",
+				},
+			),
 			200,
 		)
 	}
 
-	expectAuthCode(t, write("POST", path+"/archive", "arch", nil), 403, "ACCESS_DENIED")
+	expectAuthCode(t, write("POST", path+"/archive", "arch", nil), 403, promptv1.CodeAccessDenied)
 	archived := expect[promptv1.AssetResponse](t, admin("POST", path+"/archive", "arch", nil), 200)
 	if archived.ArchivedAt == nil {
 		t.Fatal("archival timestamp absent")
 	}
-	expectCode(t, write("POST", path+"/drafts", "after", inline(v1source)), 409, "ArtifactArchived")
-	expectCode(t, write("POST", path+"/versions", "after", inline(v1source)), 409, "ArtifactArchived")
-	expectCode(t, admin("POST", prod+"/promote", "after", targetOne), 409, "ArtifactArchived")
+	expectCode(t, write("POST", path+"/drafts", "after", inline(v1source)), 409, promptv1.CodeArtifactArchived)
+	expectCode(t, write("POST", path+"/versions", "after", inline(v1source)), 409, promptv1.CodeArtifactArchived)
+	expectCode(
+		t,
+		admin("POST", promoteProd, "after", targetOne),
+		409,
+		promptv1.CodeArtifactArchived,
+	)
 	expect[promptv1.ProjectVersion](t, write("GET", path+"/versions/1", "", nil), 200)
-	excluded := expect[promptv1.ListAssetsResponse](t, write("GET", assetsPath+"?kind=prompt", "", nil), 200)
+	excluded := expect[promptv1.ListAssetsResponse](
+		t,
+		write("GET", assetsPath+"?kind="+string(promptv1.AssetKindPrompt), "", nil),
+		200,
+	)
 	included := expect[promptv1.ListAssetsResponse](
 		t,
-		write("GET", assetsPath+"?kind=prompt&includeArchived=true", "", nil),
+		write("GET", assetsPath+"?kind="+string(promptv1.AssetKindPrompt)+"&includeArchived=true", "", nil),
 		200,
 	)
 	if len(excluded.Items) != 0 || len(included.Items) != 1 {
@@ -878,8 +984,16 @@ func TestArtifactHTTPErrorMapping(t *testing.T) {
 	call := func(method, path, key string, value any) *httptest.ResponseRecorder {
 		return requestHTTP(router, method, path, "writer-key", key, value)
 	}
-	asset := expect[promptv1.AssetResponse](t, call("POST", assetsPath, "create",
-		map[string]string{"kind": "prompt", "promptType": "text", "name": "Upstream.Errors"}), 201)
+	asset := expect[promptv1.AssetResponse](t, call(
+		"POST",
+		assetsPath,
+		"create",
+		map[string]string{
+			"kind":       string(promptv1.AssetKindPrompt),
+			"promptType": string(promptspec.TypeText),
+			"name":       "Upstream.Errors",
+		},
+	), 201)
 	path := assetsPath + "/" + asset.ID.String()
 	source := map[string]any{"promptSource": map[string]any{
 		"body":            map[string]string{"template": "Publishable text"},
@@ -887,7 +1001,16 @@ func TestArtifactHTTPErrorMapping(t *testing.T) {
 	}}
 	published := expect[promptv1.PublishVersionResponse](t, call("POST", path+"/versions", "publish", source), 201)
 	target := map[string]int{"targetVersion": 1}
-	expect[promptv1.ReleaseAudit](t, call("POST", path+"/aliases/staging/promote", "prime", target), 200)
+	expect[promptv1.ReleaseAudit](
+		t,
+		call(
+			"POST",
+			testReleasePath(path, promptv1.AliasStaging, promptv1.ReleaseActionPromote),
+			"prime",
+			target,
+		),
+		200,
+	)
 
 	t.Run("service credential rejection preserves fallback and stale alias", func(t *testing.T) {
 		server := httptest.NewServer(router)
@@ -903,7 +1026,7 @@ func TestArtifactHTTPErrorMapping(t *testing.T) {
 			TenantID:  "tenant",
 			ProjectID: "project",
 			AssetID:   asset.ID.String(),
-			Alias:     "staging",
+			Alias:     promptv1.AliasStaging,
 		}
 		primed, err := sdk.Resolve(t.Context(), alias)
 		if err != nil || primed.CacheHit || primed.VersionID != published.Version.VersionID {
@@ -912,8 +1035,13 @@ func TestArtifactHTTPErrorMapping(t *testing.T) {
 
 		rejectLookups.Store(true)
 		t.Cleanup(func() { rejectLookups.Store(false) })
-		expectCode(t, call("GET", path+"/versions/1", "", nil), 503, "ArtifactStoreUnavailable")
-		expectCode(t, call("GET", path+"/resolve?version=1", "", nil), 503, "ArtifactStoreUnavailable")
+		expectCode(t, call("GET", path+"/versions/1", "", nil), 503, promptv1.CodeArtifactStoreUnavailable)
+		expectCode(
+			t,
+			call("GET", path+"/resolve?version=1", "", nil),
+			503,
+			promptv1.CodeArtifactStoreUnavailable,
+		)
 		fixed := alias
 		fixed.Alias, fixed.VersionNumber = "", 1
 		cold, err := promptv1.NewClient(promptv1.ClientConfig{Endpoint: server.URL, APIKey: "writer-key"})
@@ -951,10 +1079,19 @@ func TestArtifactHTTPErrorMapping(t *testing.T) {
 	t.Run("release recheck failure replays the stored response", func(t *testing.T) {
 		rejectRecheck.Store(true)
 		t.Cleanup(func() { rejectRecheck.Store(false) })
-		preview := path + "/aliases/preview/promote"
+		preview := path + "/aliases/" + string(
+			promptv1.AliasPreview,
+		) + "/" + string(
+			promptv1.ReleaseActionPromote,
+		)
 		const key = "recheck"
-		first := expectCode(t, call("POST", preview, key, target), 503, "ArtifactStoreUnavailable")
-		replayed := expectCode(t, call("POST", preview, key, target), 503, "ArtifactStoreUnavailable")
+		first := expectCode(t, call("POST", preview, key, target), 503, promptv1.CodeArtifactStoreUnavailable)
+		replayed := expectCode(
+			t,
+			call("POST", preview, key, target),
+			503,
+			promptv1.CodeArtifactStoreUnavailable,
+		)
 		row, err := table.GetPromptReleaseAuditByRequestKey(
 			t.Context(),
 			database,
@@ -970,8 +1107,11 @@ func TestArtifactHTTPErrorMapping(t *testing.T) {
 			t.Fatal(err)
 		}
 		stored := replayMeta(row).Failure
-		if row.Status != "failed" || stored == nil || stored.Status != 503 || stored.Code != first.Code ||
-			stored.Message != first.Message || replayed.Message != first.Message || assetChecks.Load() != 2 {
+		if row.Status != promptv1.ReleaseStatusFailed || stored == nil || stored.Status != 503 ||
+			stored.Code != first.Code ||
+			stored.Message != first.Message ||
+			replayed.Message != first.Message ||
+			assetChecks.Load() != 2 {
 			t.Fatalf("unexpected audit or replay: status=%s stored=%+v first=%+v replay=%+v checks=%d",
 				row.Status, stored, first, replayed, assetChecks.Load())
 		}
@@ -989,7 +1129,7 @@ func TestArtifactHTTPErrorMapping(t *testing.T) {
 			ErrorResponse: *failure(410, artifactv1.CodeDraftDeleted, "Draft was deleted"),
 			Draft:         artifactv1.DraftIdentity{ID: draft.DraftID, ArtifactID: asset.ArtifactID},
 		})
-		expectCode(t, call("POST", path+"/drafts", "draft", source), 404, "ResourceNotFound")
+		expectCode(t, call("POST", path+"/drafts", "draft", source), 404, promptv1.CodeResourceNotFound)
 	})
 }
 
@@ -1053,7 +1193,11 @@ func TestM1RemoteCallsOutsideTransactions(t *testing.T) {
 		}
 	}
 
-	input := map[string]string{"kind": "prompt", "promptType": "text", "name": "Concurrent"}
+	input := map[string]string{
+		"kind":       string(promptv1.AssetKindPrompt),
+		"promptType": string(promptspec.TypeText),
+		"name":       "Concurrent",
+	}
 	var winner promptv1.AssetResponse
 	t.Run("create name race", func(t *testing.T) {
 		entered, unblock := block(t, "POST", "/v1/artifacts")
@@ -1065,7 +1209,7 @@ func TestM1RemoteCallsOutsideTransactions(t *testing.T) {
 			201,
 		)
 		unblock()
-		expectCode(t, wait(t, loser), 409, "ResourceAlreadyExists")
+		expectCode(t, wait(t, loser), 409, promptv1.CodeResourceAlreadyExists)
 		peer.mu.Lock()
 		defer peer.mu.Unlock()
 		if len(peer.assets) != 2 {
@@ -1095,7 +1239,13 @@ func TestM1RemoteCallsOutsideTransactions(t *testing.T) {
 
 	t.Run("release rechecks elevated permission", func(t *testing.T) {
 		entered, unblock := block(t, "GET", remote)
-		releasing := start("POST", path+"/aliases/production/promote", "writer-key", "release", target)
+		releasing := start(
+			"POST",
+			testReleasePath(path, promptv1.AliasProduction, promptv1.ReleaseActionPromote),
+			"writer-key",
+			"release",
+			target,
+		)
 		waitEntered(t, entered)
 		// This update takes the same row lock as release admission.
 		expect[promptv1.AssetResponse](
@@ -1104,7 +1254,7 @@ func TestM1RemoteCallsOutsideTransactions(t *testing.T) {
 			200,
 		)
 		unblock()
-		expectCode(t, wait(t, releasing), 403, "ForbiddenManageRequired")
+		expectCode(t, wait(t, releasing), 403, promptv1.CodeForbiddenManageRequired)
 		audits := expect[promptv1.ListAuditsResponse](
 			t,
 			requestHTTP(router, "GET", path+"/audits", "writer-key", "", nil),
@@ -1129,12 +1279,16 @@ func TestM1RemoteCallsOutsideTransactions(t *testing.T) {
 			locked.ID != winner.ID {
 			t.Fatalf("could not lock asset during upstream archive: asset %s, %v", locked.ID, err)
 		}
-		staging := path + "/aliases/staging/promote"
+		staging := path + "/aliases/" + string(
+			promptv1.AliasStaging,
+		) + "/" + string(
+			promptv1.ReleaseActionPromote,
+		)
 		expectCode(
 			t,
 			wait(t, start("POST", staging, "writer-key", "during-archive", target)),
 			409,
-			"ReleaseOperationPending",
+			promptv1.CodeReleaseOperationPending,
 		)
 		unblock()
 		if asset := expect[promptv1.AssetResponse](t, wait(t, archiving), 200); asset.ArchivedAt == nil {
@@ -1144,7 +1298,7 @@ func TestM1RemoteCallsOutsideTransactions(t *testing.T) {
 			t,
 			wait(t, start("POST", staging, "writer-key", "after-archive", target)),
 			409,
-			"ArtifactArchived",
+			promptv1.CodeArtifactArchived,
 		)
 	})
 
@@ -1182,12 +1336,16 @@ func TestM1RemoteCallsOutsideTransactions(t *testing.T) {
 			setState(artifactv1.ArtifactArchived)
 			peer.mu.Unlock()
 		})
-		staging := path + "/aliases/staging/promote"
+		staging := path + "/aliases/" + string(
+			promptv1.AliasStaging,
+		) + "/" + string(
+			promptv1.ReleaseActionPromote,
+		)
 		expectCode(
 			t,
 			wait(t, start("POST", staging, "writer-key", "after-remote-archive-local-fail", target)),
 			409,
-			"ArtifactArchived",
+			promptv1.CodeArtifactArchived,
 		)
 		var refreshed table.PromptAsset
 		if err := database.Take(
@@ -1214,27 +1372,27 @@ func exerciseLeases(
 	a promptv1.AssetResponse,
 ) {
 	t.Helper()
-	transition := func(alias, key, token string) *httptest.ResponseRecorder {
+	transition := func(alias promptv1.ReleaseAlias, key, token string) *httptest.ResponseRecorder {
 		return requestHTTP(
 			router,
 			"POST",
-			path+"/aliases/"+alias+"/promote",
+			testReleasePath(path, alias, promptv1.ReleaseActionPromote),
 			token,
 			key,
 			map[string]int{"targetVersion": 1},
 		)
 	}
-	audits := func(alias string) []promptv1.ReleaseAudit {
+	audits := func(alias promptv1.ReleaseAlias) []promptv1.ReleaseAudit {
 		return expect[promptv1.ListAuditsResponse](
 			t,
-			requestHTTP(router, "GET", path+"/audits?alias="+alias, "writer-key", "", nil),
+			requestHTTP(router, "GET", path+"/audits?alias="+string(alias), "writer-key", "", nil),
 			200,
 		).Items
 	}
-	expire := func(alias string) {
+	expire := func(alias promptv1.ReleaseAlias) {
 		t.Helper()
 		if err := database.Model(&table.PromptReleaseAudit{}).
-			Where("asset_id = ? AND alias = ? AND status = 'pending'", a.ID, alias).
+			Where("asset_id = ? AND alias = ? AND status = ?", a.ID, alias, promptv1.ReleaseStatusPending).
 			Update("lease_until", gorm.Expr("NOW() - INTERVAL '1 second'")).
 			Error; err != nil {
 			t.Fatal(err)
@@ -1258,28 +1416,33 @@ func exerciseLeases(
 		}
 	}()
 	result := make(chan *httptest.ResponseRecorder, 1)
-	go func() { result <- transition("staging", "staging-one", "writer-key") }()
+	go func() { result <- transition(promptv1.AliasStaging, "staging-one", "writer-key") }()
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
 		t.Fatal("alias write did not reach Artifact")
 	}
-	expectCode(t, transition("staging", "staging-two", "writer-key"), 409, "ReleaseOperationPending")
+	expectCode(
+		t,
+		transition(promptv1.AliasStaging, "staging-two", "writer-key"),
+		409,
+		promptv1.CodeReleaseOperationPending,
+	)
 	expectCode(
 		t,
 		requestHTTP(router, "POST", path+"/archive", "admin-key", "cannot-archive-yet", nil),
 		409,
-		"ReleaseOperationPending",
+		promptv1.CodeReleaseOperationPending,
 	)
 	reconcile()
-	if stage := audits("staging"); len(stage) != 1 || stage[0].Status != "pending" {
+	if stage := audits(promptv1.AliasStaging); len(stage) != 1 || stage[0].Status != promptv1.ReleaseStatusPending {
 		t.Fatalf("unexpired release was scanned: %+v", stage)
 	}
 	close(resume)
 	resumed = true
 	select {
 	case pending := <-result:
-		expectCode(t, pending, 503, "ReleaseOutcomeUnknown")
+		expectCode(t, pending, 503, promptv1.CodeReleaseOutcomeUnknown)
 	case <-time.After(5 * time.Second):
 		t.Fatal("alias write did not return")
 	}
@@ -1302,13 +1465,13 @@ func exerciseLeases(
 			}
 		}()
 		// The manager schedules this scan on a tick, without an explicit Exec.
-		expire("staging")
+		expire(promptv1.AliasStaging)
 		deadline := time.NewTimer(3 * time.Second)
 		defer deadline.Stop()
 		tick := time.NewTicker(10 * time.Millisecond)
 		defer tick.Stop()
 		for {
-			if audits("staging")[0].Status == "succeeded" {
+			if audits(promptv1.AliasStaging)[0].Status == promptv1.ReleaseStatusSucceeded {
 				return
 			}
 			select {
@@ -1320,7 +1483,7 @@ func exerciseLeases(
 	}()
 	if fixed := expect[promptv1.ReleaseAudit](
 		t,
-		transition("staging", "staging-one", "writer-key"),
+		transition(promptv1.AliasStaging, "staging-one", "writer-key"),
 		200,
 	); fixed.ToAliasRevision == nil ||
 		*fixed.ToAliasRevision != 1 {
@@ -1330,39 +1493,57 @@ func exerciseLeases(
 	peer.mu.Lock()
 	peer.putMode = "not-applied"
 	peer.mu.Unlock()
-	expectCode(t, transition("preview", "no-effect", "writer-key"), 503, "ReleaseOutcomeUnknown")
-	expire("preview")
+	expectCode(
+		t,
+		transition(promptv1.AliasPreview, "no-effect", "writer-key"),
+		503,
+		promptv1.CodeReleaseOutcomeUnknown,
+	)
+	expire(promptv1.AliasPreview)
 	reconcile()
-	expectCode(t, transition("preview", "no-effect", "writer-key"), 409, "RevisionConflict")
+	expectCode(t, transition(promptv1.AliasPreview, "no-effect", "writer-key"), 409, promptv1.CodeRevisionConflict)
 
 	peer.mu.Lock()
 	peer.putMode = "conflict"
 	peer.mu.Unlock()
-	expectCode(t, transition("preview", "conflict", "writer-key"), 409, "RevisionConflict")
-	expectCode(t, transition("preview", "conflict", "writer-key"), 409, "RevisionConflict")
+	expectCode(t, transition(promptv1.AliasPreview, "conflict", "writer-key"), 409, promptv1.CodeRevisionConflict)
+	expectCode(t, transition(promptv1.AliasPreview, "conflict", "writer-key"), 409, promptv1.CodeRevisionConflict)
 
 	peer.mu.Lock()
 	peer.putMode = "jumped"
 	peer.mu.Unlock()
-	expectCode(t, transition("preview", "jumped", "writer-key"), 503, "ReleaseOutcomeUnknown")
-	expire("preview")
+	expectCode(
+		t,
+		transition(promptv1.AliasPreview, "jumped", "writer-key"),
+		503,
+		promptv1.CodeReleaseOutcomeUnknown,
+	)
+	expire(promptv1.AliasPreview)
 	reconcile()
-	latest := audits("preview")[0]
-	if latest.Status != "unknown" {
+	latest := audits(promptv1.AliasPreview)[0]
+	if latest.Status != promptv1.ReleaseStatusUnknown {
 		t.Fatalf("unexpected audit %+v", latest)
 	}
 	reconcile()
-	if again := audits("preview")[0]; again.Status != "unknown" {
+	if again := audits(promptv1.AliasPreview)[0]; again.Status != promptv1.ReleaseStatusUnknown {
 		t.Fatal("unknown audit was rewritten")
 	}
-	expectCode(t, transition("preview", "blocked", "writer-key"), 503, "ReleaseOutcomeUnknown")
+	expectCode(
+		t,
+		transition(promptv1.AliasPreview, "blocked", "writer-key"),
+		503,
+		promptv1.CodeReleaseOutcomeUnknown,
+	)
 	resolvePath := path + "/audits/" + latest.ID.String() + "/resolve"
-	resolve := map[string]any{"reason": "checked artifact audit log", "resolvedStatus": "failed"}
+	resolve := map[string]any{
+		"reason":         "checked artifact audit log",
+		"resolvedStatus": promptv1.ReleaseStatusFailed,
+	}
 	expectAuthCode(
 		t,
 		requestHTTP(router, "POST", resolvePath, "writer-key", "review", resolve),
 		403,
-		"ACCESS_DENIED",
+		promptv1.CodeAccessDenied,
 	)
 	finished := expect[promptv1.ReleaseAudit](
 		t,
@@ -1374,17 +1555,18 @@ func exerciseLeases(
 		requestHTTP(router, "POST", resolvePath, "admin-key", "review", resolve),
 		200,
 	)
-	if finished.Status != "failed" || finished.ResolvedAt == nil || !finished.ResolvedAt.Equal(*same.ResolvedAt) ||
+	if finished.Status != promptv1.ReleaseStatusFailed || finished.ResolvedAt == nil ||
+		!finished.ResolvedAt.Equal(*same.ResolvedAt) ||
 		finished.ResolutionReason == "" {
 		t.Fatalf("manual resolution %+v / %+v", finished, same)
 	}
 	expectCode(t, requestHTTP(router, "POST", resolvePath, "admin-key", "review", map[string]any{
-		"reason": "different", "resolvedStatus": "failed",
-	}), 409, "IdempotentParameterMismatch")
+		"reason": "different", "resolvedStatus": promptv1.ReleaseStatusFailed,
+	}), 409, promptv1.CodeIdempotentParameterMismatch)
 	peer.mu.Lock()
 	peer.putMode = ""
 	peer.mu.Unlock()
-	expect[promptv1.ReleaseAudit](t, transition("preview", "unlocked", "writer-key"), 200)
+	expect[promptv1.ReleaseAudit](t, transition(promptv1.AliasPreview, "unlocked", "writer-key"), 200)
 	first := expect[promptv1.ListAuditsResponse](
 		t,
 		requestHTTP(router, "GET", path+"/audits?limit=1", "writer-key", "", nil),
@@ -1412,5 +1594,5 @@ func TestAbortErrorDefaultInternalError(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/boom", nil)
 	router.ServeHTTP(rec, req)
-	expectCode(t, rec, http.StatusInternalServerError, "InternalError")
+	expectCode(t, rec, http.StatusInternalServerError, promptv1.CodeInternalError)
 }

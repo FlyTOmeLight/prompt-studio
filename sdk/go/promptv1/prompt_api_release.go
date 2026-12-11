@@ -12,13 +12,13 @@ type AliasPath struct {
 	AssetPath
 
 	// Alias is staging, preview or production.
-	Alias string `json:"-" uri:"alias" form:"-" binding:"required"`
+	Alias ReleaseAlias `json:"-" uri:"alias" form:"-" binding:"required"`
 }
 
 // Alias describes the current target for an environment.
 type Alias struct {
 	// Alias identifies the staging, preview or production environment.
-	Alias string `json:"alias"`
+	Alias ReleaseAlias `json:"alias" enums:"staging,preview,production"`
 
 	// Revision is the alias revision; zero indicates that it has never been set.
 	Revision int64 `json:"revision"`
@@ -148,13 +148,13 @@ type ReleaseAudit struct {
 	AssetID uuid.UUID `json:"assetID"`
 
 	// Alias identifies the staging, preview or production environment.
-	Alias string `json:"alias"`
+	Alias ReleaseAlias `json:"alias" enums:"staging,preview,production"`
 
 	// Action is promote or rollback.
-	Action string `json:"action"`
+	Action ReleaseAction `json:"action" enums:"promote,rollback"`
 
 	// Status is pending, succeeded, failed or unknown.
-	Status string `json:"status"`
+	Status ReleaseStatus `json:"status" enums:"pending,succeeded,failed,unknown"`
 
 	// LeaseUntil is the deadline for a pending transition before reconciliation can inspect it.
 	LeaseUntil *time.Time `json:"leaseUntil"`
@@ -199,7 +199,7 @@ type ListAuditsRequest struct {
 	PageQuery
 
 	// Alias filters the list to one environment.
-	Alias *string `json:"-" form:"alias" uri:"-"`
+	Alias *ReleaseAlias `json:"-" form:"alias" uri:"-"`
 }
 
 // AuditPath identifies a release audit of a prompt.
@@ -212,8 +212,8 @@ type AuditPath struct {
 
 // ResolveAuditRequest manually closes a release with an unknown outcome.
 type ResolveAuditRequest struct {
-	// Status is the verified terminal status, succeeded or failed.
-	Status string `json:"resolvedStatus" binding:"required,oneof=succeeded failed"`
+	// ResolvedStatus is the verified terminal status, succeeded or failed.
+	ResolvedStatus ReleaseStatus `json:"resolvedStatus" binding:"required,oneof=succeeded failed"`
 
 	// ToAliasRevision is the observed alias revision, if known.
 	ToAliasRevision *int64 `json:"toAliasRevision" binding:"omitempty,gte=0"`

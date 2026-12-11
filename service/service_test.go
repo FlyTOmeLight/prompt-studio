@@ -59,7 +59,7 @@ func TestNewComposableService(t *testing.T) {
 	database := open(address.String())
 
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(constants.HeaderContentType, "application/json")
 		switch r.URL.Path {
 		case "/internal/v1/scope/resolve":
 			projectID := "project"
@@ -109,7 +109,7 @@ func TestNewComposableService(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/v1/prompts", nil)
-	req.Header.Set("Authorization", "Bearer user-key")
+	req.Header.Set(constants.HeaderAuthorization, "Bearer user-key")
 	req.Header.Set(constants.HeaderTenantID, "tenant")
 	req.Header.Set(constants.HeaderProjectID, "project")
 	rec := httptest.NewRecorder()

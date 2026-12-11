@@ -19,6 +19,7 @@ import (
 
 	"github.com/FlyTOmeLight/prompt-studio/internal/schema"
 	"github.com/FlyTOmeLight/prompt-studio/internal/table"
+	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
 func TestPromptModels(t *testing.T) {
@@ -109,11 +110,16 @@ func TestPromptTablesPostgres(t *testing.T) {
 	}
 
 	project := "project"
-	shared := table.PromptAsset{TenantID: "tenant", Kind: "snippet", Name: "Example", ArtifactID: "shared"}
+	shared := table.PromptAsset{
+		TenantID:   "tenant",
+		Kind:       promptv1.AssetKindSnippet,
+		Name:       "Example",
+		ArtifactID: "shared",
+	}
 	projectAsset := table.PromptAsset{
 		TenantID:   "tenant",
 		ProjectID:  &project,
-		Kind:       "snippet",
+		Kind:       promptv1.AssetKindSnippet,
 		Name:       "example",
 		ArtifactID: "project",
 	}
@@ -126,7 +132,7 @@ func TestPromptTablesPostgres(t *testing.T) {
 			t.Fatalf("scope lookup = %+v, error = %v", got, err)
 		}
 		duplicate := table.PromptAsset{
-			TenantID: asset.TenantID, ProjectID: asset.ProjectID, Kind: "snippet",
+			TenantID: asset.TenantID, ProjectID: asset.ProjectID, Kind: promptv1.AssetKindSnippet,
 			Name: "EXAMPLE", ArtifactID: "duplicate",
 		}
 		checkUniqueViolation(t, scoped.Create(&duplicate).Error)
@@ -160,21 +166,28 @@ func TestPromptTablesPostgres(t *testing.T) {
 	}
 
 	audit := table.PromptReleaseAudit{
-		TenantID: "tenant", ProjectID: project, AssetID: projectAsset.ID,
-		Alias: "production", Action: "promote", Status: "pending", ToVersion: 1, ActorID: "actor",
-		RequestKey: "first", RequestFingerprint: "fingerprint",
+		TenantID:           "tenant",
+		ProjectID:          project,
+		AssetID:            projectAsset.ID,
+		Alias:              promptv1.AliasProduction,
+		Action:             promptv1.ReleaseActionPromote,
+		Status:             promptv1.ReleaseStatusPending,
+		ToVersion:          1,
+		ActorID:            "actor",
+		RequestKey:         "first",
+		RequestFingerprint: "fingerprint",
 	}
 	if err := scoped.Create(&audit).Error; err != nil {
 		t.Fatal(err)
 	}
 	competing := audit
-	competing.ID, competing.RequestKey, competing.Status = uuid.Nil, "second", "unknown"
+	competing.ID, competing.RequestKey, competing.Status = uuid.Nil, "second", promptv1.ReleaseStatusUnknown
 	checkUniqueViolation(t, scoped.Create(&competing).Error)
-	competing.Status = "succeeded"
+	competing.Status = promptv1.ReleaseStatusSucceeded
 	if err := scoped.Create(&competing).Error; err != nil {
 		t.Fatal(err)
 	}
-	competing.ID, competing.Alias = uuid.Nil, "staging"
+	competing.ID, competing.Alias = uuid.Nil, promptv1.AliasStaging
 	checkUniqueViolation(t, scoped.Create(&competing).Error)
 	got, err := table.GetPromptReleaseAuditByRequestKey(ctx, scoped, "tenant", project, "first")
 	if err != nil || got == nil || got.ID != audit.ID {

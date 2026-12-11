@@ -16,11 +16,6 @@ import (
 	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
-const (
-	kindPrompt  = "prompt"
-	kindSnippet = "snippet"
-)
-
 // Service implements tenant- and project-scoped prompt operations.
 type Service struct {
 	db       *gorm.DB
@@ -47,7 +42,7 @@ func (s *Service) newRequest(
 	auth, ok := tenantv1.AuthorizationFromContext(ctx)
 	if !ok || auth.Principal == nil || auth.Principal.ID == "" || auth.TenantID == nil ||
 		*auth.TenantID == "" {
-		return nil, failure(503, "IDENTITY_UNAVAILABLE", "Verified scope unavailable")
+		return nil, failure(503, promptv1.CodeIdentityUnavailable, "Verified scope unavailable")
 	}
 	r := &request{ctx: ctx, identity: client.ArtifactIdentity{
 		TenantID: *auth.TenantID, ActorID: auth.Principal.ID, RequestID: requestID,
@@ -103,7 +98,7 @@ func (r *request) path() artifactv1.ArtifactPath {
 
 func (r *request) writable() error {
 	if r.asset.ArchivedAt != nil {
-		return failure(409, "ArtifactArchived", "Asset is archived")
+		return failure(409, promptv1.CodeArtifactArchived, "Asset is archived")
 	}
 	return nil
 }
@@ -115,7 +110,7 @@ func (s *Service) canReadScope(r *request, projectID string) (bool, error) {
 	})
 	if err != nil || (access.Allowed &&
 		(access.TenantID != r.identity.TenantID || access.ProjectID != projectID)) {
-		return false, failure(503, "IDENTITY_UNAVAILABLE", "Scope read permission check unavailable")
+		return false, failure(503, promptv1.CodeIdentityUnavailable, "Scope read permission check unavailable")
 	}
 	return access.Allowed, nil
 }
@@ -132,13 +127,17 @@ func (s *Service) requireManage(r *request) error {
 		if errors.As(err, &access) && access.Status < 500 {
 			return failure(access.Status, access.Code, access.Message)
 		}
-		return failure(503, "IDENTITY_UNAVAILABLE", "Scope permission check unavailable")
+		return failure(503, promptv1.CodeIdentityUnavailable, "Scope permission check unavailable")
 	}
 	if !res.Allowed {
-		return failure(403, "ForbiddenManageRequired", "Manage permission required in the selected scope")
+		return failure(
+			403,
+			promptv1.CodeForbiddenManageRequired,
+			"Manage permission required in the selected scope",
+		)
 	}
 	if res.TenantID != r.identity.TenantID || res.ProjectID != r.identity.ProjectID {
-		return failure(503, "IDENTITY_UNAVAILABLE", "Verified scope unavailable")
+		return failure(503, promptv1.CodeIdentityUnavailable, "Verified scope unavailable")
 	}
 	return nil
 }

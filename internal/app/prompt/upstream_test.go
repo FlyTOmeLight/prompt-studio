@@ -15,6 +15,8 @@ import (
 	"github.com/FlyTOmeLight/artifact-go/sdk/go/artifactv1"
 	"github.com/FlyTOmeLight/forge-tenant-api/sdk/go/tenantv1"
 	"github.com/FlyTOmeLight/server-go/constants"
+
+	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
 func tenantPeer(t *testing.T, onAccess ...func(tenantv1.CheckAccessRequest)) *httptest.Server {
@@ -42,7 +44,7 @@ func tenantPeer(t *testing.T, onAccess ...func(tenantv1.CheckAccessRequest)) *ht
 					503,
 					map[string]any{
 						"error": map[string]string{
-							"code":    "InternalError",
+							"code":    promptv1.CodeInternalError,
 							"message": "Unavailable",
 						},
 					},
@@ -133,7 +135,7 @@ func newArtifactPeer(t *testing.T) (*artifactPeer, *httptest.Server) {
 	p.mux.HandleFunc("POST /v1/resolve", p.resolve)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		project := r.Header.Get(constants.HeaderProjectID)
-		if r.Header.Get("Authorization") != "Bearer artifact-peer-key" ||
+		if r.Header.Get(constants.HeaderAuthorization) != "Bearer artifact-peer-key" ||
 			r.Header.Get(constants.HeaderTenantID) != "tenant" ||
 			r.Header.Get(constants.HeaderImpersonateProjectID) != project ||
 			r.Header.Get(constants.HeaderImpersonateUserID) == "" {
@@ -151,7 +153,7 @@ func newArtifactPeer(t *testing.T) (*artifactPeer, *httptest.Server) {
 		p.mu.Unlock()
 		if !correctScope {
 			t.Errorf("cross-scope artifact request %s %s", r.Method, r.URL.Path)
-			upstreamError(w, 403, "ScopeMismatch")
+			upstreamError(w, 403, artifactv1.CodeScopeMismatch)
 			return
 		}
 		if before != nil {
@@ -172,7 +174,7 @@ func decode[T any](t *testing.T, r *http.Request) T {
 }
 
 func success(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(constants.HeaderContentType, "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
@@ -194,7 +196,7 @@ func (p *artifactPeer) createAsset(w http.ResponseWriter, r *http.Request) {
 		a := p.assets[id]
 		if a.Name != req.Name || a.Type != req.Type ||
 			!sameProject(a.ProjectID, r.Header.Get(constants.HeaderProjectID)) {
-			upstreamError(w, 409, "IdempotentParameterMismatch")
+			upstreamError(w, 409, artifactv1.CodeIdempotentParameterMismatch)
 			return
 		}
 		success(w, 200, a)
@@ -230,7 +232,7 @@ func (p *artifactPeer) getAsset(w http.ResponseWriter, r *http.Request) {
 	defer p.mu.Unlock()
 	a, ok := p.assets[r.PathValue("id")]
 	if !ok {
-		upstreamError(w, 404, "ResourceNotFound")
+		upstreamError(w, 404, artifactv1.CodeResourceNotFound)
 		return
 	}
 	success(w, 200, a)
@@ -289,7 +291,7 @@ func (p *artifactPeer) updateDraft(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("draft")
 	d := p.drafts[id]
 	if req.ExpectedRevision == nil || *req.ExpectedRevision != d.Revision {
-		upstreamError(w, 409, "RevisionConflict")
+		upstreamError(w, 409, artifactv1.CodeRevisionConflict)
 		return
 	}
 	d.Revision++
@@ -309,7 +311,7 @@ func (p *artifactPeer) deleteDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("expectedRevision") != strconv.FormatInt(d.Revision, 10) {
-		upstreamError(w, 409, "RevisionConflict")
+		upstreamError(w, 409, artifactv1.CodeRevisionConflict)
 		return
 	}
 	delete(p.drafts, id)
@@ -328,7 +330,7 @@ func (p *artifactPeer) publish(w http.ResponseWriter, r *http.Request) {
 	if previous, ok := p.versionRequests[req.RequestKey]; ok {
 		if string(previous.Annotations) != string(req.Annotations) ||
 			string(previous.Payload) != string(req.Payload) {
-			upstreamError(w, 409, "IdempotentParameterMismatch")
+			upstreamError(w, 409, artifactv1.CodeIdempotentParameterMismatch)
 			return
 		}
 		success(w, 200, previous)
@@ -402,11 +404,11 @@ func (p *artifactPeer) putAlias(w http.ResponseWriter, r *http.Request) {
 	key := asset + "/" + name
 	result := p.aliases[key]
 	if mode == "conflict" || req.ExpectedRevision == nil || *req.ExpectedRevision != result.Revision {
-		upstreamError(w, 409, "RevisionConflict")
+		upstreamError(w, 409, artifactv1.CodeRevisionConflict)
 		return
 	}
 	if mode == "not-applied" {
-		upstreamError(w, 503, "OperationOutcomeUnknown")
+		upstreamError(w, 503, artifactv1.CodeOperationOutcomeUnknown)
 		return
 	}
 	for _, v := range p.versions[asset] {
@@ -426,7 +428,7 @@ func (p *artifactPeer) putAlias(w http.ResponseWriter, r *http.Request) {
 		if mode == "" {
 			success(w, 200, result)
 		} else {
-			upstreamError(w, 503, "OperationOutcomeUnknown")
+			upstreamError(w, 503, artifactv1.CodeOperationOutcomeUnknown)
 		}
 		return
 	}
@@ -459,7 +461,7 @@ func (p *artifactPeer) resolve(w http.ResponseWriter, r *http.Request) {
 		}
 		if !sameProject(a.ProjectID, r.Header.Get(constants.HeaderProjectID)) {
 			p.t.Error("cross-project reference reached upstream")
-			upstreamError(w, 403, "ScopeMismatch")
+			upstreamError(w, 403, artifactv1.CodeScopeMismatch)
 			return
 		}
 		var idToFind string
@@ -477,5 +479,5 @@ func (p *artifactPeer) resolve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	upstreamError(w, 404, "ResourceNotFound")
+	upstreamError(w, 404, artifactv1.CodeResourceNotFound)
 }

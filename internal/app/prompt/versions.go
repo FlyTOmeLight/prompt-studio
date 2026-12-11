@@ -38,15 +38,19 @@ func (r *request) versionView(v *artifactv1.VersionResponse) (promptv1.ProjectVe
 		uri.ArtifactType != artifactType(r.asset.Kind) || uri.ArtifactID != r.asset.ArtifactID ||
 		uri.VersionID != v.ID || v.ID == "" || v.ArtifactID != r.asset.ArtifactID || v.Sequence < 1 ||
 		v.State != artifactv1.VersionReady {
-		return out, failure(503, "ArtifactStoreUnavailable", "Artifact Store returned an invalid version")
+		return out, failure(
+			503,
+			promptv1.CodeArtifactStoreUnavailable,
+			"Artifact Store returned an invalid version",
+		)
 	}
-	if r.asset.Kind == kindPrompt {
+	if r.asset.Kind == promptv1.AssetKindPrompt {
 		var payload promptspec.PromptVersionPayload
 		if err := json.Unmarshal(
 			v.Payload,
 			&payload,
 		); err == nil && payload.SchemaVersion == promptspec.PromptSchemaVersion &&
-			r.asset.PromptType != nil && string(payload.PromptType) == *r.asset.PromptType &&
+			r.asset.PromptType != nil && payload.PromptType == *r.asset.PromptType &&
 			payload.TemplateSyntax == promptspec.TemplateSyntax &&
 			payload.ContentDigest != "" {
 			out.PromptPayload = &payload
@@ -64,7 +68,11 @@ func (r *request) versionView(v *artifactv1.VersionResponse) (promptv1.ProjectVe
 			return out, nil
 		}
 	}
-	return out, failure(503, "ArtifactStoreUnavailable", "Artifact Store returned invalid version content")
+	return out, failure(
+		503,
+		promptv1.CodeArtifactStoreUnavailable,
+		"Artifact Store returned invalid version content",
+	)
 }
 
 func (s *Service) versionByNumber(r *request, number int64) (*artifactv1.VersionResponse, error) {
@@ -84,7 +92,11 @@ func (s *Service) versionByNumber(r *request, number int64) (*artifactv1.Version
 	}
 	v := &result.Items[0]
 	if v.Sequence != number || v.ArtifactID != r.asset.ArtifactID || v.State != artifactv1.VersionReady {
-		return nil, failure(503, "ArtifactStoreUnavailable", "Artifact Store returned an invalid version")
+		return nil, failure(
+			503,
+			promptv1.CodeArtifactStoreUnavailable,
+			"Artifact Store returned an invalid version",
+		)
 	}
 	return v, nil
 }
@@ -181,7 +193,7 @@ func (s *Service) listVersions(r *request, input promptv1.ListVersionsRequest) (
 func (s *Service) snippetAsset(r *request, uri promptspec.ArtifactURI) (*table.PromptAsset, error) {
 	var a table.PromptAsset
 	err := table.ScopePromptAssets(s.db.WithContext(r.ctx), r.identity.TenantID, projectPointer(uri.ProjectID)).
-		Where("kind = ? AND artifact_id = ?", kindSnippet, uri.ArtifactID).Take(&a).Error
+		Where("kind = ? AND artifact_id = ?", promptv1.AssetKindSnippet, uri.ArtifactID).Take(&a).Error
 	return &a, err
 }
 
@@ -212,7 +224,11 @@ func (s *Service) compile(r *request, source promptv1.DraftSource, message strin
 				return nil, err
 			}
 			if !allowed {
-				return nil, failure(403, "SnippetAccessDenied", "Referenced snippet cannot be read")
+				return nil, failure(
+					403,
+					promptv1.CodeSnippetAccessDenied,
+					"Referenced snippet cannot be read",
+				)
 			}
 			tenantReadVerified = true
 		}
@@ -220,7 +236,7 @@ func (s *Service) compile(r *request, source promptv1.DraftSource, message strin
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, failure(
 				400,
-				"SnippetReferenceInvalid",
+				promptv1.CodeSnippetReferenceInvalid,
 				"Snippet is not registered in the referenced scope",
 			)
 		}
@@ -228,7 +244,7 @@ func (s *Service) compile(r *request, source promptv1.DraftSource, message strin
 			return nil, err
 		}
 		if asset.ArchivedAt != nil {
-			return nil, failure(409, "SnippetArchived", "Referenced snippet is archived")
+			return nil, failure(409, promptv1.CodeSnippetArchived, "Referenced snippet is archived")
 		}
 		snippet := *r
 		snippet.asset = asset
@@ -241,29 +257,33 @@ func (s *Service) compile(r *request, source promptv1.DraftSource, message strin
 		if isMissing(err) {
 			return nil, failure(
 				400,
-				"SnippetReferenceInvalid",
+				promptv1.CodeSnippetReferenceInvalid,
 				"Referenced snippet version is not ready or does not exist",
 			)
 		}
 		if err != nil {
 			api := artifactError(err)
 			if api.Status == 403 {
-				return nil, failure(403, "SnippetAccessDenied", "Referenced snippet cannot be read")
+				return nil, failure(
+					403,
+					promptv1.CodeSnippetAccessDenied,
+					"Referenced snippet cannot be read",
+				)
 			}
 			return nil, api
 		}
 		if res.Artifact.State == artifactv1.ArtifactArchived {
-			return nil, failure(409, "SnippetArchived", "Referenced snippet is archived")
+			return nil, failure(409, promptv1.CodeSnippetArchived, "Referenced snippet is archived")
 		}
 		if res.Artifact.ID != asset.ArtifactID || res.Artifact.TenantID != r.identity.TenantID ||
 			!sameProject(res.Artifact.ProjectID, uri.ProjectID) ||
 			res.Artifact.Type != artifactType(
-				kindSnippet,
+				promptv1.AssetKindSnippet,
 			) || res.Artifact.UserID != nil || res.Version == nil ||
 			res.Version.ID != uri.VersionID {
 			return nil, failure(
 				400,
-				"SnippetReferenceInvalid",
+				promptv1.CodeSnippetReferenceInvalid,
 				"Referenced snippet does not match the selected version and scope",
 			)
 		}
@@ -317,9 +337,10 @@ func (s *Service) publishVersion(
 		// A prior attempt may have committed remotely before this draft was
 		// deleted or revised, or before a referenced snippet was archived.
 		var api *serrors.Error
-		if errors.As(err, &api) && (api.Code == "ArtifactArchived" || api.Code == "SnippetArchived" ||
-			api.Code == "RevisionConflict" || api.Code == "IdempotentParameterMismatch" ||
-			(input.DraftID != "" && api.Status == 404)) {
+		if errors.As(err, &api) &&
+			(api.Code == promptv1.CodeArtifactArchived || api.Code == promptv1.CodeSnippetArchived ||
+				api.Code == promptv1.CodeRevisionConflict || api.Code == promptv1.CodeIdempotentParameterMismatch ||
+				(input.DraftID != "" && api.Status == 404)) {
 			prior, lookupErr := s.findPublication(r, annotation)
 			if lookupErr != nil {
 				return nil, lookupErr
@@ -344,16 +365,16 @@ func (s *Service) publishVersion(
 		return &out, nil
 	}
 	if !input.DeleteDraftAfterPublish {
-		out.DraftRetained, out.DraftRetainedReason = true, "DeleteNotRequested"
+		out.DraftRetained, out.DraftRetainedReason = true, promptv1.DraftRetainedDeleteNotRequested
 		return &out, nil
 	}
 	err = s.artifact.DeleteDraft(r.ctx, r.identity, &artifactv1.DeleteDraftRequest{
 		DraftPath: r.draftPath(input.DraftID), ExpectedRevision: input.ExpectedDraftRevision,
 	})
 	if err != nil && !isMissing(err) {
-		out.DraftRetained, out.DraftRetainedReason = true, "DraftDeletionFailed"
-		if draftError(err).Code == "RevisionConflict" {
-			out.DraftRetainedReason = "DraftRevisionConflict"
+		out.DraftRetained, out.DraftRetainedReason = true, promptv1.DraftRetainedDeletionFailed
+		if draftError(err).Code == promptv1.CodeRevisionConflict {
+			out.DraftRetainedReason = promptv1.DraftRetainedRevisionConflict
 		}
 	}
 	return &out, nil
@@ -374,7 +395,7 @@ func (s *Service) publish(
 			return nil, err
 		}
 		if draft.Revision != *input.ExpectedDraftRevision {
-			return nil, failure(409, "RevisionConflict", "Draft revision changed")
+			return nil, failure(409, promptv1.CodeRevisionConflict, "Draft revision changed")
 		}
 		source, err = parseSource(r.asset.Kind, draft.Payload)
 		if err != nil {
@@ -421,8 +442,8 @@ func (s *Service) findPublication(r *request, req publicationAnnotations) (*arti
 				if previous.Fingerprint != req.Fingerprint {
 					return nil, failure(
 						409,
-						"IdempotentParameterMismatch",
-						"Idempotency-Key was used for a different publication",
+						promptv1.CodeIdempotentParameterMismatch,
+						promptv1.HeaderIdempotencyKey+" was used for a different publication",
 					)
 				}
 				return &v, nil
@@ -432,7 +453,7 @@ func (s *Service) findPublication(r *request, req publicationAnnotations) (*arti
 			return nil, nil
 		}
 		if page.NextCursor == p.Cursor {
-			return nil, failure(503, "ArtifactStoreUnavailable", "Invalid version cursor")
+			return nil, failure(503, promptv1.CodeArtifactStoreUnavailable, "Invalid version cursor")
 		}
 		p.Cursor = page.NextCursor
 	}

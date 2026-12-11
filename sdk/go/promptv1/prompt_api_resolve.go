@@ -1,4 +1,3 @@
-// Package promptv1 resolves and renders published Prompt Studio prompts.
 package promptv1
 
 import (
@@ -19,7 +18,7 @@ type ResolveRequest struct {
 	AssetID string `json:"-"`
 
 	// Alias selects staging, preview or production instead of a fixed version.
-	Alias string `json:"alias,omitempty"`
+	Alias ReleaseAlias `json:"alias,omitempty" enums:"staging,preview,production"`
 
 	// VersionNumber selects an immutable version instead of a release alias.
 	VersionNumber int64 `json:"versionNumber,omitempty"`
@@ -31,7 +30,7 @@ type ProjectVersion struct {
 	AssetID string `json:"assetID"`
 
 	// Kind identifies a prompt or snippet.
-	Kind string `json:"kind"`
+	Kind AssetKind `json:"kind" enums:"prompt,snippet"`
 
 	// VersionID is the immutable version ID in Artifact Store.
 	VersionID string `json:"versionID"`
@@ -72,7 +71,7 @@ type VersionSelector struct {
 	VersionNumber *int64 `json:"versionNumber"`
 
 	// Alias selects staging, preview or production. Omit when versionNumber is supplied.
-	Alias *string `json:"alias"`
+	Alias *ReleaseAlias `json:"alias" enums:"staging,preview,production"`
 }
 
 // ResolveQuery selects a prompt version with the GET resolve route.
@@ -80,7 +79,7 @@ type ResolveQuery struct {
 	AssetPath
 
 	// Aliases holds alias query values and allows duplicate selectors to be rejected.
-	Aliases []string `json:"-" form:"alias" uri:"-"`
+	Aliases []ReleaseAlias `json:"-" form:"alias" uri:"-"`
 
 	// Versions holds version query values as positive decimal numbers.
 	Versions []string `json:"-" form:"version" uri:"-"`

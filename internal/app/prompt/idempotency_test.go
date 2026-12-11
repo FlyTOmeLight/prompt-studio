@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	core "github.com/FlyTOmeLight/server-go/pkg"
+
+	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
 )
 
 func TestRequireIdempotencyKey(t *testing.T) {
@@ -41,7 +43,7 @@ func TestRequireIdempotencyKey(t *testing.T) {
 			)
 			req := httptest.NewRequest(http.MethodPost, "/", nil)
 			for _, value := range tc.values {
-				req.Header.Add(idempotencyKeyHeader, value)
+				req.Header.Add(promptv1.HeaderIdempotencyKey, value)
 			}
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, req)
@@ -53,7 +55,7 @@ func TestRequireIdempotencyKey(t *testing.T) {
 				if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 					t.Fatal(err)
 				}
-				if response.Code != "InvalidParameter" || response.RequestID == "" {
+				if response.Code != promptv1.CodeInvalidParameter || response.RequestID == "" {
 					t.Fatalf("unexpected error response: %s", recorder.Body)
 				}
 			}

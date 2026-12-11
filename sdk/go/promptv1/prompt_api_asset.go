@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/FlyTOmeLight/prompt-studio/pkg/promptspec"
 	"github.com/google/uuid"
 )
 
@@ -25,7 +26,7 @@ type PageQuery struct {
 // CreateAssetRequest creates a prompt or snippet.
 type CreateAssetRequest struct {
 	// Kind is prompt or snippet.
-	Kind string `json:"kind" binding:"required,oneof=prompt snippet"`
+	Kind AssetKind `json:"kind" binding:"required,oneof=prompt snippet"`
 
 	// PromptType is text or chat for prompts and must be omitted for snippets.
 	PromptType json.RawMessage `json:"promptType,omitempty" swaggertype:"string" enums:"text,chat"`
@@ -48,10 +49,10 @@ type ListAssetsRequest struct {
 	PageQuery
 
 	// Kind filters to prompts or snippets.
-	Kind *string `json:"-" form:"kind" uri:"-"`
+	Kind *AssetKind `json:"-" form:"kind" uri:"-"`
 
 	// PromptType filters to text or chat prompts.
-	PromptType *string `json:"-" form:"promptType" uri:"-"`
+	PromptType *promptspec.PromptType `json:"-" form:"promptType" uri:"-"`
 
 	// Query matches a substring in the name or description.
 	Query string `json:"-" form:"query" uri:"-" binding:"max=128"`
@@ -90,10 +91,10 @@ type AssetResponse struct {
 	ProjectID *string `json:"projectID,omitempty"`
 
 	// Kind identifies a prompt or snippet.
-	Kind string `json:"kind"`
+	Kind AssetKind `json:"kind" enums:"prompt,snippet"`
 
 	// PromptType is text or chat for prompt assets.
-	PromptType *string `json:"promptType"`
+	PromptType *promptspec.PromptType `json:"promptType" enums:"text,chat"`
 
 	// Name is the human-readable asset name.
 	Name string `json:"name"`
@@ -153,7 +154,7 @@ type Dependent struct {
 	PromptVersion int64 `json:"promptVersion"`
 
 	// Aliases lists release aliases that point to the referencing prompt version.
-	Aliases []string `json:"aliases"`
+	Aliases []ReleaseAlias `json:"aliases" enums:"staging,preview,production"`
 
 	// SnippetAlias is the name used for the snippet within the prompt.
 	SnippetAlias string `json:"snippetAlias"`

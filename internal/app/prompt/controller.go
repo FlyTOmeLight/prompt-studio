@@ -83,8 +83,8 @@ func (c *Controller) RegisterRoutes(parent *core.RouterGroup) {
 	group.GET("/:id/resolve", read, c.ResolveByQuery)
 	group.GET("/:id/aliases", read, c.ListAliases)
 	group.POST("/:id/aliases/:alias/compatibility", read, c.CheckCompatibility)
-	group.POST("/:id/aliases/:alias/promote", write, c.Promote)
-	group.POST("/:id/aliases/:alias/rollback", write, c.Rollback)
+	group.POST("/:id/aliases/:alias/"+string(promptv1.ReleaseActionPromote), write, c.Promote)
+	group.POST("/:id/aliases/:alias/"+string(promptv1.ReleaseActionRollback), write, c.Rollback)
 	group.GET("/:id/audits", read, c.ListAudits)
 	group.POST("/:id/audits/:auditID/resolve", manage, c.ResolveAudit)
 }
@@ -660,7 +660,7 @@ func (c *Controller) Promote(ctx *core.Context) {
 			if err := binder.Bind(ctx, &path).Uri().Error(); err != nil {
 				return nil, err
 			}
-			return c.service.release(r, path.Alias, "promote", req)
+			return c.service.release(r, path.Alias, promptv1.ReleaseActionPromote, req)
 		},
 	)
 }
@@ -694,7 +694,12 @@ func (c *Controller) Rollback(ctx *core.Context) {
 			if err := binder.Bind(ctx, &path).Uri().Error(); err != nil {
 				return nil, err
 			}
-			return c.service.release(r, path.Alias, "rollback", promptv1.ReleaseRequest(req))
+			return c.service.release(
+				r,
+				path.Alias,
+				promptv1.ReleaseActionRollback,
+				promptv1.ReleaseRequest(req),
+			)
 		},
 	)
 }

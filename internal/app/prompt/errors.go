@@ -18,7 +18,7 @@ import (
 )
 
 type detailedError struct {
-	cause   *apierr.Error
+	cause   *promptv1.ErrorResponse
 	details promptv1.CompatibilityDetails
 }
 
@@ -26,15 +26,15 @@ func (e *detailedError) Error() string { return e.cause.Error() }
 
 func (e *detailedError) Unwrap() error { return e.cause }
 
-func failure(status int, code, message string) *apierr.Error {
-	return serrors.NewError(status, code, message).(*apierr.Error)
+func failure(status int, code, message string) *promptv1.ErrorResponse {
+	return serrors.NewError(status, code, message).(*promptv1.ErrorResponse)
 }
 
-func invalid(message string) *apierr.Error {
+func invalid(message string) *promptv1.ErrorResponse {
 	return serrors.New(serrors.NewInvalidParameter(message))
 }
 
-func notFound(resource string) *apierr.Error {
+func notFound(resource string) *promptv1.ErrorResponse {
 	return serrors.New(serrors.WithMessage(serrors.ErrorResourceNotFound, resource+" not found"))
 }
 
@@ -55,10 +55,11 @@ func abortError(c *core.Context, err error) {
 		)
 	case errors.As(err, &spec):
 		status := http.StatusBadRequest
-		if spec.Code == promptspec.PayloadTooLarge {
+		code := string(spec.Code)
+		if code == promptv1.CodePayloadTooLarge {
 			status = http.StatusRequestEntityTooLarge
 		}
-		api := failure(status, string(spec.Code), spec.Message)
+		api := failure(status, code, spec.Message)
 		if spec.Path == "" {
 			serrors.AbortWithError(c, api)
 			return
@@ -70,7 +71,7 @@ func abortError(c *core.Context, err error) {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		serrors.AbortWithError(c, serrors.ErrorResourceNotFound)
 	default:
-		var api *apierr.Error
+		var api *promptv1.ErrorResponse
 		if !errors.As(err, &api) {
 			logger.Errorf(c, "Prompt Studio operation failed: %v", err)
 			err = serrors.ErrorInternalError
@@ -79,7 +80,7 @@ func abortError(c *core.Context, err error) {
 	}
 }
 
-func detailedAPIError(c *core.Context, err error) apierr.Error {
+func detailedAPIError(c *core.Context, err error) promptv1.ErrorResponse {
 	_ = c.Error(err)
 	wire := apierr.Normalize(err, c.GetBool("server.Debug"))
 	wire.RequestID = c.GetString(constants.KeyRequestID)
@@ -88,46 +89,46 @@ func detailedAPIError(c *core.Context, err error) apierr.Error {
 }
 
 // artifactError maps errors at the Artifact SDK call site, where their origin is known.
-func artifactError(err error) *serrors.Error {
+func artifactError(err error) *promptv1.ErrorResponse {
 	var upstream *artifactv1.ErrorResponse
 	if !errors.As(err, &upstream) {
-		return failure(503, "ArtifactStoreUnavailable", "Artifact Store unavailable")
+		return failure(503, promptv1.CodeArtifactStoreUnavailable, "Artifact Store unavailable")
 	}
 	return artifactFailure(upstream.Status, upstream.Code, upstream.Message)
 }
 
-func artifactFailure(status int, code, message string) *serrors.Error {
+func artifactFailure(status int, code, message string) *promptv1.ErrorResponse {
 	switch status {
 	case 400:
 		return invalid("Artifact Store rejected the request")
 	case 403:
-		return failure(403, "ACCESS_DENIED", "Artifact Store denied access")
+		return failure(403, promptv1.CodeAccessDenied, "Artifact Store denied access")
 	case 404, 410:
 		return notFound("Artifact Store resource")
 	case 409:
 		switch code {
-		case "IdempotentParameterMismatch", "IdempotencyKeyConflict":
+		case artifactv1.CodeIdempotentParameterMismatch, "IdempotencyKeyConflict":
 			return serrors.New(serrors.WithMessage(serrors.ErrorIdempotentParameterMismatch, message))
-		case "ResourceAlreadyExists", "AssetNameConflict", artifactv1.CodeArtifactNameConflict:
-			return failure(409, "ResourceAlreadyExists", message)
+		case promptv1.CodeResourceAlreadyExists, "AssetNameConflict", artifactv1.CodeArtifactNameConflict:
+			return failure(409, promptv1.CodeResourceAlreadyExists, message)
 		case artifactv1.CodeArtifactArchived:
-			return failure(409, "ArtifactArchived", message)
+			return failure(409, promptv1.CodeArtifactArchived, message)
 		default:
-			return failure(409, "RevisionConflict", message)
+			return failure(409, promptv1.CodeRevisionConflict, message)
 		}
 	case 413:
-		return failure(413, "PayloadTooLarge", "Artifact payload exceeds the limit")
+		return failure(413, promptv1.CodePayloadTooLarge, "Artifact payload exceeds the limit")
 	case 422:
-		return failure(422, "UnprocessableEntity", "Artifact Store could not process the request")
+		return failure(422, promptv1.CodeUnprocessableEntity, "Artifact Store could not process the request")
 	default:
-		return failure(503, "ArtifactStoreUnavailable", "Artifact Store unavailable")
+		return failure(503, promptv1.CodeArtifactStoreUnavailable, "Artifact Store unavailable")
 	}
 }
 
-func draftError(err error) *serrors.Error {
+func draftError(err error) *promptv1.ErrorResponse {
 	api := artifactError(err)
-	if api.Code == artifactv1.CodeRevisionConflict {
-		return failure(409, "RevisionConflict", "Draft revision changed")
+	if api.Code == promptv1.CodeRevisionConflict {
+		return failure(409, promptv1.CodeRevisionConflict, "Draft revision changed")
 	}
 	return api
 }

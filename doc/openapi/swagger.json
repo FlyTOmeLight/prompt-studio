@@ -2836,7 +2836,12 @@
             "properties": {
                 "alias": {
                     "description": "Alias identifies the staging, preview or production environment.",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "staging",
+                        "preview",
+                        "production"
+                    ]
                 },
                 "revision": {
                     "description": "Revision is the alias revision; zero indicates that it has never been set.",
@@ -2889,7 +2894,11 @@
                 },
                 "kind": {
                     "description": "Kind identifies a prompt or snippet.",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "prompt",
+                        "snippet"
+                    ]
                 },
                 "labels": {
                     "description": "Labels contains caller-defined metadata.",
@@ -2920,7 +2929,11 @@
                 },
                 "promptType": {
                     "description": "PromptType is text or chat for prompt assets.",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "text",
+                        "chat"
+                    ]
                 },
                 "tenantID": {
                     "description": "TenantID is the Forge tenant ID.",
@@ -3108,7 +3121,13 @@
                     "description": "Aliases lists release aliases that point to the referencing prompt version.",
                     "type": "array",
                     "items": {
-                        "type": "string"
+                        "description": "Alias identifies the staging, preview or production environment.",
+                        "type": "string",
+                        "enum": [
+                            "staging",
+                            "preview",
+                            "production"
+                        ]
                     }
                 },
                 "projectID": {
@@ -3173,7 +3192,11 @@
                 },
                 "kind": {
                     "description": "Kind identifies a prompt or snippet.",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "prompt",
+                        "snippet"
+                    ]
                 },
                 "promptSource": {
                     "description": "PromptSource contains editable source for a prompt.",
@@ -3303,7 +3326,11 @@
                 },
                 "kind": {
                     "description": "Kind identifies a prompt or snippet.",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "prompt",
+                        "snippet"
+                    ]
                 },
                 "number": {
                     "description": "Number is the positive sequence number assigned at publication.",
@@ -3371,7 +3398,12 @@
                 },
                 "draftRetainedReason": {
                     "description": "DraftRetainedReason describes why the published draft remains available.",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "DeleteNotRequested",
+                        "DraftRevisionConflict",
+                        "DraftDeletionFailed"
+                    ]
                 },
                 "version": {
                     "$ref": "#/definitions/promptv1.ProjectVersion"
@@ -3383,7 +3415,11 @@
             "properties": {
                 "action": {
                     "description": "Action is promote or rollback.",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "promote",
+                        "rollback"
+                    ]
                 },
                 "actorID": {
                     "description": "ActorID identifies the verified actor who requested the transition.",
@@ -3391,7 +3427,12 @@
                 },
                 "alias": {
                     "description": "Alias identifies the staging, preview or production environment.",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "staging",
+                        "preview",
+                        "production"
+                    ]
                 },
                 "assetID": {
                     "description": "AssetID is the Prompt Studio asset ID.",
@@ -3443,7 +3484,13 @@
                 },
                 "status": {
                     "description": "Status is pending, succeeded, failed or unknown.",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "succeeded",
+                        "failed",
+                        "unknown"
+                    ]
                 },
                 "tenantID": {
                     "description": "TenantID is the Forge tenant ID.",
@@ -3486,7 +3533,12 @@
             "properties": {
                 "alias": {
                     "description": "Alias selects staging, preview or production. Omit when versionNumber is supplied.",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "staging",
+                        "preview",
+                        "production"
+                    ]
                 },
                 "draftID": {
                     "description": "DraftID selects an editable draft to compile and render.",
@@ -3534,7 +3586,11 @@
                 },
                 "promptType": {
                     "description": "PromptType is text or chat for prompt assets.",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "text",
+                        "chat"
+                    ]
                 },
                 "systemPrompt": {
                     "description": "SystemPrompt contains the rendered text for a text prompt.",
@@ -3559,7 +3615,7 @@
                     "maxLength": 512
                 },
                 "resolvedStatus": {
-                    "description": "Status is the verified terminal status, succeeded or failed.",
+                    "description": "ResolvedStatus is the verified terminal status, succeeded or failed.",
                     "type": "string",
                     "enum": [
                         "succeeded",
@@ -3686,7 +3742,12 @@
             "properties": {
                 "alias": {
                     "description": "Alias selects staging, preview or production. Omit when versionNumber is supplied.",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "staging",
+                        "preview",
+                        "production"
+                    ]
                 },
                 "versionNumber": {
                     "description": "VersionNumber selects an immutable version. Omit when alias is supplied.",

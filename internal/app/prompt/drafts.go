@@ -34,10 +34,10 @@ func (s *Service) fetchDraft(r *request, id string) (*artifactv1.DraftResponse, 
 	return draft, nil
 }
 
-func parseSource(kind string, payload json.RawMessage) (promptv1.DraftSource, error) {
+func parseSource(kind promptv1.AssetKind, payload json.RawMessage) (promptv1.DraftSource, error) {
 	var source promptv1.DraftSource
 	var err error
-	if kind == kindPrompt {
+	if kind == promptv1.AssetKindPrompt {
 		source.PromptSource = new(promptspec.PromptSourcePayload)
 		err = json.Unmarshal(payload, source.PromptSource)
 	} else {
@@ -47,7 +47,7 @@ func parseSource(kind string, payload json.RawMessage) (promptv1.DraftSource, er
 	if err != nil || len(payload) == 0 {
 		return promptv1.DraftSource{}, failure(
 			503,
-			"ArtifactStoreUnavailable",
+			promptv1.CodeArtifactStoreUnavailable,
 			"Artifact Store returned invalid draft content",
 		)
 	}
@@ -56,14 +56,15 @@ func parseSource(kind string, payload json.RawMessage) (promptv1.DraftSource, er
 
 func (r *request) validateSource(source promptv1.DraftSource) (json.RawMessage, error) {
 	var value any
-	if p := source.PromptSource; p != nil && source.SnippetSource == nil && r.asset.Kind == kindPrompt {
-		if r.asset.PromptType == nil || (p.PromptType != "" && string(p.PromptType) != *r.asset.PromptType) ||
+	if p := source.PromptSource; p != nil && source.SnippetSource == nil &&
+		r.asset.Kind == promptv1.AssetKindPrompt {
+		if r.asset.PromptType == nil || (p.PromptType != "" && p.PromptType != *r.asset.PromptType) ||
 			(p.SchemaVersion != "" && p.SchemaVersion != promptspec.PromptSchemaVersion) ||
 			(p.TemplateSyntax != "" && p.TemplateSyntax != promptspec.TemplateSyntax) {
 			return nil, invalid("Prompt source does not match asset type or schema version")
 		}
 		p.SchemaVersion, p.TemplateSyntax = promptspec.PromptSchemaVersion, promptspec.TemplateSyntax
-		p.PromptType = promptspec.PromptType(*r.asset.PromptType)
+		p.PromptType = *r.asset.PromptType
 		if p.PromptType == promptspec.TypeText && p.OutputSchema != nil {
 			return nil, invalid("text prompts cannot specify outputSchema")
 		}
@@ -108,7 +109,8 @@ func (r *request) validateSource(source promptv1.DraftSource) (json.RawMessage, 
 			}
 		}
 		value = p
-	} else if v := source.SnippetSource; v != nil && source.PromptSource == nil && r.asset.Kind == kindSnippet {
+	} else if v := source.SnippetSource; v != nil && source.PromptSource == nil &&
+		r.asset.Kind == promptv1.AssetKindSnippet {
 		if (v.SchemaVersion != "" && v.SchemaVersion != promptspec.SnippetSchemaVersion) ||
 			v.Category == "" || utf8.RuneCountInString(v.Category) > 64 || v.Content == "" {
 			return nil, invalid("Invalid snippet source")
@@ -126,7 +128,7 @@ func (r *request) validateSource(source promptv1.DraftSource) (json.RawMessage, 
 		return nil, invalid("Source cannot be encoded as JSON")
 	}
 	if len(encoded) > 256<<10 {
-		return nil, failure(413, "PayloadTooLarge", "Draft payload exceeds 256 KiB")
+		return nil, failure(413, promptv1.CodePayloadTooLarge, "Draft payload exceeds 256 KiB")
 	}
 	if err := promptspec.ScanSecrets(string(encoded)); err != nil {
 		return nil, err

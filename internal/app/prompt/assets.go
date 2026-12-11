@@ -31,11 +31,11 @@ import (
 
 var assetName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 
-func artifactType(kind string) string {
-	if kind == kindSnippet {
+func artifactType(kind promptv1.AssetKind) string {
+	if kind == promptv1.AssetKindSnippet {
 		return "prompt-snippet"
 	}
-	return kindPrompt
+	return string(promptv1.AssetKindPrompt)
 }
 
 func artifactURI(a *table.PromptAsset) string {
@@ -85,7 +85,7 @@ func assetDBError(err error) error {
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) &&
 		(pg.ConstraintName == "uk_prompt_assets_project_name" || pg.ConstraintName == "uk_prompt_assets_tenant_name") {
-		return failure(409, "ResourceAlreadyExists", "Asset name already exists")
+		return failure(409, promptv1.CodeResourceAlreadyExists, "Asset name already exists")
 	}
 	return err
 }
@@ -94,15 +94,16 @@ func (s *Service) createAsset(r *request, input promptv1.CreateAssetRequest) (*p
 	if !assetName.MatchString(input.Name) || utf8.RuneCountInString(input.Description) > 1024 {
 		return nil, invalid("Invalid asset name or description")
 	}
-	var promptType *string
+	var promptType *promptspec.PromptType
 	switch input.Kind {
-	case kindPrompt:
-		var value string
-		if json.Unmarshal(input.PromptType, &value) != nil || (value != "text" && value != "chat") {
+	case promptv1.AssetKindPrompt:
+		var value promptspec.PromptType
+		if json.Unmarshal(input.PromptType, &value) != nil ||
+			(value != promptspec.TypeText && value != promptspec.TypeChat) {
 			return nil, invalid("promptType must be text or chat")
 		}
 		promptType = &value
-	case kindSnippet:
+	case promptv1.AssetKindSnippet:
 		if input.PromptType != nil {
 			return nil, invalid("snippet cannot specify promptType")
 		}
@@ -156,7 +157,11 @@ func (s *Service) createAsset(r *request, input promptv1.CreateAssetRequest) (*p
 			remote.ProjectID,
 			r.identity.ProjectID,
 		) || remote.UserID != nil || remote.Type != artifactType(row.Kind) {
-		return nil, failure(503, "ArtifactStoreUnavailable", "Artifact Store returned an invalid asset")
+		return nil, failure(
+			503,
+			promptv1.CodeArtifactStoreUnavailable,
+			"Artifact Store returned an invalid asset",
+		)
 	}
 	row.ArtifactID = remote.ID
 	err = db.Transaction(func(tx *gorm.DB) error {
@@ -175,14 +180,14 @@ func (s *Service) createAsset(r *request, input promptv1.CreateAssetRequest) (*p
 		if remote.State == artifactv1.ArtifactArchived {
 			return failure(
 				409,
-				"ResourceAlreadyExists",
-				"Asset creation was superseded; use a new Idempotency-Key",
+				promptv1.CodeResourceAlreadyExists,
+				"Asset creation was superseded; use a new "+promptv1.HeaderIdempotencyKey,
 			)
 		}
 		if remote.State != artifactv1.ArtifactActive {
 			return failure(
 				503,
-				"ArtifactStoreUnavailable",
+				promptv1.CodeArtifactStoreUnavailable,
 				"Artifact Store returned an invalid asset state",
 			)
 		}
@@ -193,7 +198,7 @@ func (s *Service) createAsset(r *request, input promptv1.CreateAssetRequest) (*p
 		if !ok {
 			return nil, err
 		}
-		if api.Code == "ResourceAlreadyExists" && remote.State == artifactv1.ArtifactActive {
+		if api.Code == promptv1.CodeResourceAlreadyExists && remote.State == artifactv1.ArtifactActive {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), 5*time.Second)
 			defer cancel()
 			_, cleanupErr := s.artifact.ArchiveArtifact(ctx, r.identity, &artifactv1.ArchiveArtifactRequest{
@@ -232,16 +237,18 @@ func existingCreate(db *gorm.DB, row *table.PromptAsset) (*table.PromptAsset, er
 		// The prefix derives from the idempotency key; the suffix binds the body.
 		return nil, failure(
 			409,
-			"IdempotentParameterMismatch",
-			"Idempotency-Key was used with different parameters",
+			promptv1.CodeIdempotentParameterMismatch,
+			promptv1.HeaderIdempotencyKey+" was used with different parameters",
 		)
 	default:
-		return nil, failure(409, "ResourceAlreadyExists", "Asset name already exists")
+		return nil, failure(409, promptv1.CodeResourceAlreadyExists, "Asset name already exists")
 	}
 }
 
-func lockName(tx *gorm.DB, r *request, kind, name string) error {
-	fingerprint, err := digest([]string{r.identity.TenantID, r.identity.ProjectID, kind, strings.ToLower(name)})
+func lockName(tx *gorm.DB, r *request, kind promptv1.AssetKind, name string) error {
+	fingerprint, err := digest(
+		[]string{r.identity.TenantID, r.identity.ProjectID, string(kind), strings.ToLower(name)},
+	)
 	if err != nil {
 		return err
 	}
@@ -257,14 +264,14 @@ func (s *Service) listAssets(r *request, input promptv1.ListAssetsRequest) (*pro
 	db := s.assetScope(r)
 	if input.Kind != nil {
 		kind := *input.Kind
-		if kind != kindPrompt && kind != kindSnippet {
+		if kind != promptv1.AssetKindPrompt && kind != promptv1.AssetKindSnippet {
 			return nil, invalid("Invalid kind")
 		}
 		db = db.Where("kind = ?", kind)
 	}
 	if input.PromptType != nil {
 		typ := *input.PromptType
-		if typ != "text" && typ != "chat" {
+		if typ != promptspec.TypeText && typ != promptspec.TypeChat {
 			return nil, invalid("Invalid promptType")
 		}
 		db = db.Where("prompt_type = ?", typ)
@@ -311,7 +318,11 @@ func (s *Service) getAsset(r *request) (*promptv1.AssetResponse, error) {
 
 func (s *Service) updateAsset(r *request, input promptv1.UpdateAssetRequest) (*promptv1.AssetResponse, error) {
 	if input.ProdRequireEval != nil && *input.ProdRequireEval {
-		return nil, failure(400, "FeatureNotEnabled", "Production evaluation requirement is unavailable in M1")
+		return nil, failure(
+			400,
+			promptv1.CodeFeatureNotEnabled,
+			"Production evaluation requirement is unavailable in M1",
+		)
 	}
 	fields := []string{}
 	updates := &table.PromptAsset{}
@@ -384,7 +395,7 @@ func (s *Service) archiveAsset(r *request) (*promptv1.AssetResponse, error) {
 			return lockErr
 		}
 		if !locked {
-			return failure(409, "ReleaseOperationPending", "An asset operation is in progress")
+			return failure(409, promptv1.CodeReleaseOperationPending, "An asset operation is in progress")
 		}
 		defer func() {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), 2*time.Second)
@@ -408,7 +419,9 @@ func (s *Service) archiveAsset(r *request) (*promptv1.AssetResponse, error) {
 			return err
 		}
 		var inflight table.PromptReleaseAudit
-		err = conn.Where("asset_id = ? AND status = 'pending'", row.ID).Take(&inflight).Error
+		err = conn.Where("asset_id = ? AND status = ?", row.ID, promptv1.ReleaseStatusPending).
+			Take(&inflight).
+			Error
 		if err == nil {
 			_, err := auditStatus(&inflight)
 			return err
@@ -425,7 +438,11 @@ func (s *Service) archiveAsset(r *request) (*promptv1.AssetResponse, error) {
 			return artifactError(err)
 		}
 		if remote.ID != row.ArtifactID || remote.State != artifactv1.ArtifactArchived {
-			return failure(503, "ArtifactStoreUnavailable", "Artifact Store did not confirm archival")
+			return failure(
+				503,
+				promptv1.CodeArtifactStoreUnavailable,
+				"Artifact Store did not confirm archival",
+			)
 		}
 		archived := remote.UpdatedAt
 		if archived.IsZero() {

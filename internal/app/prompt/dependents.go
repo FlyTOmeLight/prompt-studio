@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Service) dependents(r *request) (*promptv1.DependentsResponse, error) {
-	if r.asset.Kind != kindSnippet {
+	if r.asset.Kind != promptv1.AssetKindSnippet {
 		return nil, invalid("Only snippet assets have dependents")
 	}
 	var rows []struct {
@@ -25,7 +25,7 @@ func (s *Service) dependents(r *request) (*promptv1.DependentsResponse, error) {
 	query := table.DependenciesBySnippet(s.db.WithContext(r.ctx), r.identity.TenantID, r.asset.ID).
 		Select("COALESCE(a.project_id, '') AS project_id, a.name AS prompt_name, a.artifact_id, prompt_dependencies.prompt_asset_id, prompt_dependencies.prompt_version, prompt_dependencies.snippet_alias, prompt_dependencies.snippet_version_uri").
 		Joins("JOIN prompt_assets a ON a.id = prompt_dependencies.prompt_asset_id AND a.tenant_id = prompt_dependencies.tenant_id").
-		Where("a.kind = ?", kindPrompt)
+		Where("a.kind = ?", promptv1.AssetKindPrompt)
 	if r.identity.ProjectID != "" {
 		query = query.Where("a.project_id = ?", r.identity.ProjectID)
 	}
@@ -57,7 +57,7 @@ func (s *Service) dependents(r *request) (*promptv1.DependentsResponse, error) {
 		}
 		visible = append(visible, row)
 	}
-	audits := make(map[uuid.UUID]map[string]successfulRelease)
+	audits := make(map[uuid.UUID]map[promptv1.ReleaseAlias]successfulRelease)
 	for projectID, ids := range assetIDs {
 		host := *r
 		host.identity.ProjectID = projectID
@@ -67,10 +67,11 @@ func (s *Service) dependents(r *request) (*promptv1.DependentsResponse, error) {
 		}
 		maps.Copy(audits, releases)
 	}
-	var aliases map[int64][]string
+	var aliases map[int64][]promptv1.ReleaseAlias
+	environments := promptv1.ReleaseAliases()
 	for i, row := range visible {
 		if i == 0 || visible[i-1].PromptAssetID != row.PromptAssetID {
-			aliases = make(map[int64][]string, len(environments))
+			aliases = make(map[int64][]promptv1.ReleaseAlias, len(environments))
 			if local := audits[row.PromptAssetID]; len(local) > 0 {
 				for _, name := range environments {
 					if release, ok := local[name]; ok {
@@ -105,7 +106,7 @@ func (s *Service) dependents(r *request) (*promptv1.DependentsResponse, error) {
 		if len(item.Aliases) > 0 {
 			out.ActiveItems = append(out.ActiveItems, item)
 		} else {
-			item.Aliases = []string{}
+			item.Aliases = []promptv1.ReleaseAlias{}
 			out.HistoricalItems = append(out.HistoricalItems, item)
 		}
 	}

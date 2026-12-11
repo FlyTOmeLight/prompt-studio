@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/FlyTOmeLight/prompt-studio/pkg/promptspec"
-	"github.com/FlyTOmeLight/server-go/apierr"
 	"github.com/FlyTOmeLight/server-go/constants"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -46,7 +45,7 @@ func testVersion(req ResolveRequest, number int64, payload promptspec.PromptVers
 	id := "ver_" + strconv.FormatInt(number, 10)
 	return ProjectVersion{
 		AssetID:   req.AssetID,
-		Kind:      "prompt",
+		Kind:      AssetKindPrompt,
 		VersionID: id,
 		Number:    number,
 		VersionURI: fmt.Sprintf(
@@ -96,7 +95,7 @@ func expectResolution(
 
 func TestResolveCacheAndSWR(t *testing.T) {
 	p := testPayload(t, "Hi {{name}}")
-	ref := ResolveRequest{TenantID: "tn", ProjectID: "p", AssetID: "asset", Alias: "production"}
+	ref := ResolveRequest{TenantID: "tn", ProjectID: "p", AssetID: "asset", Alias: AliasProduction}
 	var aliasCalls, numberCalls atomic.Int64
 	var version atomic.Int64
 	version.Store(1)
@@ -107,12 +106,12 @@ func TestResolveCacheAndSWR(t *testing.T) {
 			r.Header.Get(
 				constants.HeaderTenantID,
 			) != "tn" || r.Header.Get(constants.HeaderProjectID) != "p" ||
-			r.Header.Get("Authorization") != "Bearer ftk_example" {
+			r.Header.Get(constants.HeaderAuthorization) != "Bearer ftk_example" {
 			t.Errorf("wrong SDK request %s %s", r.Method, r.URL)
 		}
 		n := version.Load()
 		if alias := r.URL.Query().Get("alias"); alias != "" {
-			if alias != "production" {
+			if alias != string(AliasProduction) {
 				t.Errorf("unexpected alias %s", alias)
 			}
 			aliasCalls.Add(1)
@@ -236,7 +235,7 @@ func TestSDKFallbackAndSpan(t *testing.T) {
 	status.Store(503)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if code := int(status.Load()); code != 200 {
-			w.Header().Set("X-Request-ID", "trace-me")
+			w.Header().Set(legacyRequestIDHeader, "trace-me")
 			w.WriteHeader(code)
 			_, _ = fmt.Fprint(w, "unavailable")
 			return
@@ -260,7 +259,7 @@ func TestSDKFallbackAndSpan(t *testing.T) {
 	}
 	status.Store(403)
 	_, err = c.Resolve(t.Context(), ref, WithFallback(payload))
-	var httpErr *apierr.Error
+	var httpErr *ErrorResponse
 	if !errors.As(err, &httpErr) || httpErr.Status != 403 || httpErr.RequestID != "trace-me" {
 		t.Fatalf("unexpected permission error %v", err)
 	}
@@ -285,7 +284,7 @@ func TestSDKFallbackAndSpan(t *testing.T) {
 
 func TestSDKDeadlineFallback(t *testing.T) {
 	payload := testPayload(t, "Hi {{name}}")
-	ref := ResolveRequest{TenantID: "tn", ProjectID: "p", AssetID: "asset", Alias: "production"}
+	ref := ResolveRequest{TenantID: "tn", ProjectID: "p", AssetID: "asset", Alias: AliasProduction}
 	started := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)
@@ -327,7 +326,7 @@ func TestSDKDeadlineFallback(t *testing.T) {
 func TestSDKPrefersCacheOverExpiredDeadlineFallback(t *testing.T) {
 	payload := testPayload(t, "Live {{name}}")
 	fallback := testPayload(t, "Fallback {{name}}")
-	ref := ResolveRequest{TenantID: "tn", ProjectID: "p", AssetID: "asset", Alias: "production"}
+	ref := ResolveRequest{TenantID: "tn", ProjectID: "p", AssetID: "asset", Alias: AliasProduction}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(testVersion(ref, 1, payload))
 	}))
@@ -374,7 +373,7 @@ func TestSDKCancellationAndClose(t *testing.T) {
 		},
 	)}}
 	c := newTestClient(t, config)
-	ref := ResolveRequest{TenantID: "tn", ProjectID: "p", AssetID: "asset", Alias: "staging"}
+	ref := ResolveRequest{TenantID: "tn", ProjectID: "p", AssetID: "asset", Alias: AliasStaging}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	first := make(chan error, 1)
@@ -428,7 +427,7 @@ func TestRenderChatFallback(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	c := newTestClient(t, ClientConfig{Endpoint: server.URL})
-	ref := ResolveRequest{TenantID: "t", ProjectID: "p", AssetID: "a", Alias: "preview"}
+	ref := ResolveRequest{TenantID: "t", ProjectID: "p", AssetID: "a", Alias: AliasPreview}
 	span := &recordingSpan{Span: trace.SpanFromContext(t.Context()), values: map[attribute.Key]attribute.Value{}}
 	ctx, cancel := context.WithTimeout(trace.ContextWithSpan(t.Context(), span), 50*time.Millisecond)
 	defer cancel()
@@ -438,7 +437,7 @@ func TestRenderChatFallback(t *testing.T) {
 		nil,
 		map[string]any{"question": "What now?"},
 		map[string][]promptspec.RenderedMessage{
-			"history": {{Role: "assistant", Content: "Hello"}},
+			"history": {{Role: promptspec.RoleAssistant, Content: "Hello"}},
 		},
 		WithFallback(payload),
 	)
