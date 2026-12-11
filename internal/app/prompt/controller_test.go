@@ -1,0 +1,1108 @@
+package prompt
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/FlyTOmeLight/artifact-go/sdk/go/artifactv1"
+	"github.com/FlyTOmeLight/forge-tenant-api/sdk/go/tenantv1"
+	"github.com/FlyTOmeLight/server-go/db"
+	_ "github.com/FlyTOmeLight/server-go/db/postgres"
+	core "github.com/FlyTOmeLight/server-go/pkg"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
+
+	"github.com/FlyTOmeLight/prompt-studio/internal/client"
+	"github.com/FlyTOmeLight/prompt-studio/internal/middleware"
+	"github.com/FlyTOmeLight/prompt-studio/internal/schema"
+	"github.com/FlyTOmeLight/prompt-studio/internal/table"
+	"github.com/FlyTOmeLight/prompt-studio/sdk/go/promptv1"
+)
+
+const assetsPath = "/v1/tenants/tenant/projects/project/prompts"
+
+func testDatabase(t *testing.T) *gorm.DB {
+	t.Helper()
+	dsn := os.Getenv("PROMPT_STUDIO_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set PROMPT_STUDIO_TEST_DATABASE_URL for the PostgreSQL HTTP integration tests")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	open := func(dsn string) *gorm.DB {
+		database, err := db.NewDB(ctx, &db.Config{Driver: db.DriverPostgreSQL, DSN: dsn})
+		if err != nil {
+			t.Fatal(err)
+		}
+		database.Logger = gormlogger.Default.LogMode(gormlogger.Silent)
+		pool, err := database.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = pool.Close() })
+		return database
+	}
+	admin := open(dsn)
+	name := "ps_m1_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if err := admin.WithContext(ctx).Exec("CREATE SCHEMA " + name).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := admin.Exec("DROP SCHEMA " + name + " CASCADE").Error; err != nil {
+			t.Error(err)
+		}
+	})
+	address, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := address.Query()
+	query.Set("search_path", name)
+	address.RawQuery = query.Encode()
+	database := open(address.String())
+	if err := schema.Init(ctx, database); err != nil {
+		t.Fatal(err)
+	}
+	return database
+}
+
+func testRouter(t *testing.T, database *gorm.DB, artifact *client.Artifact) (*Controller, *core.Engine) {
+	t.Helper()
+	core.SetMode(core.TestMode)
+	peer := tenantPeer(t)
+	tenant, err := tenantv1.New(
+		tenantv1.Config{Endpoint: peer.URL, ServiceAPIKey: strings.Repeat("t", 32), Timeout: time.Second},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tenant.Close() })
+	router := core.NewEngine()
+	controller := New(database, tenant, artifact)
+	controller.RegisterRoutes(router.Group(""))
+	return controller, router
+}
+
+func requestHTTP(router http.Handler, method, path, token, key string, data any) *httptest.ResponseRecorder {
+	var body []byte
+	if data != nil {
+		body, _ = json.Marshal(data)
+	}
+	req := httptest.NewRequest(method, path, bytes.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, req)
+	return resp
+}
+
+func expect[T any](t *testing.T, rec *httptest.ResponseRecorder, status int) T {
+	t.Helper()
+	var out T
+	if rec.Code != status {
+		t.Fatalf("status %d, want %d: %s", rec.Code, status, rec.Body.String())
+	}
+	if status != 204 && json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+		t.Fatalf("invalid response %s", rec.Body)
+	}
+	return out
+}
+
+func expectCode(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) middleware.ErrorResponse {
+	t.Helper()
+	parsed := expect[middleware.ErrorResponse](t, rec, status)
+	if parsed.Code != code || parsed.RequestID == "" {
+		t.Fatalf("unexpected error: %+v", parsed)
+	}
+	return parsed
+}
+
+func TestM1RoutesAuthenticateBeforeBusiness(t *testing.T) {
+	_, router := testRouter(t, nil, nil)
+	a := assetsPath + "/a"
+	for _, tc := range []struct{ method, path string }{
+		{method: "POST", path: assetsPath},
+		{method: "GET", path: assetsPath},
+		{method: "GET", path: a},
+		{method: "PATCH", path: a},
+		{method: "POST", path: a + "/archive"},
+		{method: "GET", path: a + "/drafts"},
+		{method: "POST", path: a + "/drafts"},
+		{method: "GET", path: a + "/drafts/d"},
+		{method: "PUT", path: a + "/drafts/d"},
+		{method: "DELETE", path: a + "/drafts/d"},
+		{method: "GET", path: a + "/versions"},
+		{method: "POST", path: a + "/versions"},
+		{method: "GET", path: a + "/versions/1"},
+		{method: "GET", path: a + "/dependents"},
+		{method: "POST", path: a + "/render"},
+		{method: "GET", path: a + "/resolve"},
+		{method: "POST", path: a + "/resolve"},
+		{method: "GET", path: a + "/aliases"},
+		{method: "POST", path: a + "/aliases/production/compatibility"},
+		{method: "POST", path: a + "/aliases/production/promote"},
+		{method: "POST", path: a + "/aliases/production/rollback"},
+		{method: "GET", path: a + "/audits"},
+		{method: "POST", path: a + "/audits/id/resolve"},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			expectCode(t, requestHTTP(router, tc.method, tc.path, "", "", nil), 401, "AUTH_REQUIRED")
+		})
+	}
+	expectCode(t, requestHTTP(router, "POST", assetsPath, "writer-key", "", nil), 400, "InvalidParameter")
+	expectCode(t, requestHTTP(router, "POST", a+"/archive", "writer-key", "", nil), 403, "ACCESS_DENIED")
+}
+
+func TestM1HTTPWorkflow(t *testing.T) {
+	database := testDatabase(t)
+	peer, server := newArtifactPeer(t)
+	artifact, err := client.NewArtifact(
+		client.ArtifactConfig{Endpoint: server.URL, ServiceAPIKey: "artifact-peer-key"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = artifact.Close() })
+	controller, router := testRouter(t, database, artifact)
+	write := func(method, path, key string, data any) *httptest.ResponseRecorder {
+		return requestHTTP(router, method, path, "writer-key", key, data)
+	}
+	admin := func(method, path, key string, data any) *httptest.ResponseRecorder {
+		return requestHTTP(router, method, path, "admin-key", key, data)
+	}
+
+	expectCode(
+		t,
+		write(
+			"POST",
+			assetsPath,
+			"invalid",
+			map[string]any{"kind": "snippet", "name": "bad", "promptType": "text"},
+		),
+		400,
+		"InvalidParameter",
+	)
+	assetInput := map[string]any{"kind": "prompt", "promptType": "text", "name": "Support.V1"}
+	a := expect[assetResponse](t, write("POST", assetsPath, "create", assetInput), 201)
+	again := expect[assetResponse](t, write("POST", assetsPath, "create", assetInput), 201)
+	if a.ID != again.ID || a.LatestVersion != 0 || a.Kind != "prompt" {
+		t.Fatalf("asset replay %+v / %+v", a, again)
+	}
+	expectCode(
+		t,
+		write(
+			"POST",
+			assetsPath,
+			"create",
+			map[string]any{"kind": "prompt", "promptType": "text", "name": "different"},
+		),
+		409,
+		"IdempotentParameterMismatch",
+	)
+	expectCode(
+		t,
+		write(
+			"POST",
+			assetsPath,
+			"create",
+			map[string]any{
+				"kind":        "prompt",
+				"promptType":  "text",
+				"name":        "Support.V1",
+				"description": "changed",
+			},
+		),
+		409,
+		"IdempotentParameterMismatch",
+	)
+	expectCode(
+		t,
+		write(
+			"POST",
+			assetsPath,
+			"another",
+			map[string]any{"kind": "prompt", "promptType": "text", "name": "support.v1"},
+		),
+		409,
+		"ResourceAlreadyExists",
+	)
+	path := assetsPath + "/" + a.ID.String()
+	expectCode(t, write("GET", strings.Replace(path, "/project/", "/other/", 1), "", nil), 404, "ResourceNotFound")
+	expectCode(
+		t,
+		write("PATCH", path, "", map[string]any{"prodRequireAdmin": true}),
+		403,
+		"ForbiddenManageRequired",
+	)
+	expectCode(t, write("PATCH", path, "", map[string]any{"prodRequireEval": true}), 400, "FeatureNotEnabled")
+	patched := expect[assetResponse](
+		t,
+		admin(
+			"PATCH",
+			path,
+			"",
+			map[string]any{
+				"name":             "Support.Current",
+				"prodRequireAdmin": true,
+				"labels":           map[string]string{"team": "support"},
+			},
+		),
+		200,
+	)
+	listed := expect[listResponse[assetResponse]](
+		t,
+		write("GET", assetsPath+"?kind=prompt&promptType=text&query=current&limit=1", "", nil),
+		200,
+	)
+	if patched.Name != "Support.Current" || patched.Labels["team"] != "support" || !patched.ProdRequireAdmin ||
+		len(listed.Items) != 1 || listed.Items[0].ID != a.ID {
+		t.Fatalf("asset update/filter failed: %+v %+v", patched, listed)
+	}
+
+	snippet := expect[assetResponse](
+		t,
+		write("POST", assetsPath, "snippet", map[string]any{"kind": "snippet", "name": "Rules"}),
+		201,
+	)
+	snippetPath := assetsPath + "/" + snippet.ID.String()
+	sv := expect[publishResponse](t, write("POST", snippetPath+"/versions", "publish-snippet", map[string]any{
+		"snippetSource": map[string]any{"category": "guardrail", "content": "Be concise."},
+	}), 201)
+	uri := sv.Version.VersionURI
+	makeSource := func(template, ref string, secondVariable bool) map[string]any {
+		props := map[string]any{"name": map[string]any{"type": "string"}}
+		required := []string{"name"}
+		if secondVariable {
+			props["zone"] = map[string]any{"type": "string"}
+			required = append(required, "zone")
+		}
+		source := map[string]any{
+			"body": map[string]any{"template": template},
+			"variablesSchema": map[string]any{
+				"type":                 "object",
+				"properties":           props,
+				"required":             required,
+				"additionalProperties": false,
+			},
+		}
+		if ref != "" {
+			source["snippets"] = map[string]any{"rules": map[string]any{"artifactURI": ref}}
+		}
+		return source
+	}
+	v1source := makeSource("{{> rules}} Hi {{name}}", uri, false)
+	inline := func(input any) map[string]any { return map[string]any{"promptSource": input} }
+	for i, text := range []string{"", " \t\n"} {
+		payload := inline(makeSource(text, "", false))
+		blankDraft := expect[draftResponse](
+			t,
+			write("POST", path+"/drafts", fmt.Sprintf("empty-draft-%d", i), payload),
+			201,
+		)
+		expectCode(t, write("POST", path+"/versions", fmt.Sprintf("empty-ver-%d", i), map[string]any{
+			"draftID": blankDraft.DraftID, "expectedDraftRevision": blankDraft.Revision,
+		}), 400, "InvalidParameter")
+		err := expectCode(
+			t,
+			write("POST", path+"/versions", fmt.Sprintf("empty-inline-%d", i), payload),
+			400,
+			"InvalidParameter",
+		)
+		if err.Details["field"] != "body.template" {
+			t.Fatalf("empty text error %+v", err)
+		}
+		expect[any](
+			t,
+			write(
+				"DELETE",
+				fmt.Sprintf(
+					"%s/drafts/%s?expectedRevision=%d",
+					path,
+					blankDraft.DraftID,
+					blankDraft.Revision,
+				),
+				"",
+				nil,
+			),
+			204,
+		)
+	}
+	expectCode(t, write("POST", path+"/versions", "cross", inline(makeSource("{{> rules}} Hi {{name}}",
+		strings.Replace(uri, "/project/", "/other/", 1), false))), 400, "SnippetReferenceInvalid")
+	expectCode(
+		t,
+		write(
+			"POST",
+			path+"/versions",
+			"secret",
+			inline(makeSource("Hi {{name}} "+"AKIA"+"ABCDEFGHIJKLMNOP", "", false)),
+		),
+		400,
+		"SecretDetected",
+	)
+	expectCode(
+		t,
+		write(
+			"POST",
+			path+"/versions",
+			"size",
+			inline(makeSource("{{name}}"+strings.Repeat("a", 128<<10), "", false)),
+		),
+		413,
+		"PayloadTooLarge",
+	)
+	d := expect[draftResponse](t, write("POST", path+"/drafts", "draft", inline(v1source)), 201)
+	draftPath := path + "/drafts/" + d.DraftID
+	full := expect[draftResponse](t, write("GET", draftPath, "", nil), 200)
+	requestedLimit := make(chan string, 1)
+	peer.mu.Lock()
+	peer.beforeRequest = func(r *http.Request) {
+		if r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/drafts") {
+			requestedLimit <- r.URL.Query().Get("limit")
+		}
+	}
+	peer.mu.Unlock()
+	summaries := expect[listResponse[draftSummary]](t, write("GET", path+"/drafts?limit=100", "", nil), 200)
+	peer.mu.Lock()
+	peer.beforeRequest = nil
+	peer.mu.Unlock()
+	select {
+	case limit := <-requestedLimit:
+		if limit != "20" {
+			t.Fatalf("upstream draft limit = %q, want 20", limit)
+		}
+	default:
+		t.Fatal("no upstream draft list request")
+	}
+	if full.CreatedBy != "writer" || len(summaries.Items) != 1 || summaries.Items[0].CreatedBy != "writer" {
+		t.Fatal("draft creator missing")
+	}
+	expectCode(
+		t,
+		write("PUT", draftPath, "stale", map[string]any{"promptSource": v1source, "expectedRevision": 2}),
+		409,
+		"RevisionConflict",
+	)
+	d = expect[draftResponse](
+		t,
+		write("PUT", draftPath, "edit", map[string]any{"promptSource": v1source, "expectedRevision": 1}),
+		200,
+	)
+	preview := expect[renderResponse](
+		t,
+		write(
+			"POST",
+			path+"/render",
+			"",
+			map[string]any{"draftID": d.DraftID, "variables": map[string]any{"name": "Ada"}},
+		),
+		200,
+	)
+	if preview.SystemPrompt == nil || *preview.SystemPrompt != "Be concise. Hi Ada" ||
+		len(preview.Manifest.SnippetURIs) != 1 || preview.Manifest.VariablesDigest == "" {
+		t.Fatalf("preview %+v", preview)
+	}
+
+	peer.mu.Lock()
+	peer.editOnPublish = d.DraftID
+	peer.mu.Unlock()
+	publish := map[string]any{"draftID": d.DraftID, "expectedDraftRevision": d.Revision, "commitMessage": "initial"}
+	v1 := expect[publishResponse](t, write("POST", path+"/versions", "publish", publish), 201)
+	if !v1.DraftRetained || v1.DraftRetainedReason != "DraftRevisionConflict" ||
+		v1.Version.PromptPayload.CompiledTemplate != "Be concise. Hi {{name}}" {
+		t.Fatalf("two-step publication %+v", v1)
+	}
+	expectCode(t, write("DELETE", draftPath+"?expectedRevision=2", "", nil), 409, "RevisionConflict")
+	expect[any](t, write("DELETE", draftPath+"?expectedRevision=3", "", nil), 204)
+	replay := expect[publishResponse](t, write("POST", path+"/versions", "publish", publish), 201)
+	if replay.Version.VersionID != v1.Version.VersionID || replay.DraftRetained {
+		t.Fatalf("publication replay %+v", replay)
+	}
+	changed := map[string]any{
+		"draftID":               d.DraftID,
+		"expectedDraftRevision": d.Revision,
+		"commitMessage":         "different",
+	}
+	expectCode(t, write("POST", path+"/versions", "publish", changed), 409, "IdempotentParameterMismatch")
+	clone := expect[draftResponse](
+		t,
+		write("POST", path+"/drafts", "clone", map[string]any{"sourceVersionNumber": 1}),
+		201,
+	)
+	if clone.PromptSource.Body.Template != v1.Version.PromptPayload.Body.Template ||
+		clone.PromptSource.Snippets["rules"].ContentDigest != "" {
+		t.Fatalf("cloned draft %+v", clone)
+	}
+	expect[any](t, write("DELETE", path+"/drafts/"+clone.DraftID+"?expectedRevision=1", "", nil), 204)
+
+	v2 := expect[publishResponse](
+		t,
+		write("POST", path+"/versions", "v2", inline(makeSource("Hi {{name}} from {{zone}}", "", true))),
+		201,
+	)
+	if v2.Version.Number != 2 {
+		t.Fatalf("got version %d", v2.Version.Number)
+	}
+	// Version 2 has advanced the high-water mark. A missing projection for
+	// version 1 must still be restored, and the next read must avoid writing.
+	if err := database.Where("prompt_asset_id = ? AND prompt_version = ?", a.ID, 1).
+		Delete(&table.PromptDependency{}).
+		Error; err != nil {
+		t.Fatal(err)
+	}
+	var dependencyWrites atomic.Int64
+	if err := database.Callback().
+		Create().
+		Before("gorm:create").
+		Register("test:count_dependency_writes", func(tx *gorm.DB) {
+			if tx.Statement.Table == "prompt_dependencies" {
+				dependencyWrites.Add(1)
+			}
+		}); err != nil {
+		t.Fatal(err)
+	}
+	versions := expect[listResponse[versionSummary]](t, write("GET", path+"/versions", "", nil), 200)
+	expect[listResponse[versionSummary]](t, write("GET", path+"/versions", "", nil), 200)
+	if got := dependencyWrites.Load(); got != 1 {
+		t.Fatalf("dependency writes across two list calls = %d, want 1 repair", got)
+	}
+	version := expect[promptv1.ProjectVersion](t, write("GET", path+"/versions/1", "", nil), 200)
+	if len(versions.Items) != 2 || version.VersionURI != v1.Version.VersionURI {
+		t.Fatal("versions were not returned")
+	}
+	detail := expect[assetResponse](t, write("GET", path, "", nil), 200)
+	if detail.LatestVersion != 2 {
+		t.Fatalf("latest version %+v", detail)
+	}
+	expectCode(t, write("GET", path+"/resolve?alias=latest", "", nil), 400, "InvalidParameter")
+	expectCode(
+		t,
+		write("POST", path+"/aliases/latest/compatibility", "", map[string]int{"targetVersion": 1}),
+		400,
+		"InvalidParameter",
+	)
+	peer.mu.Lock()
+	reads := peer.aliasReads
+	peer.mu.Unlock()
+	history := expect[struct{ ActiveItems, HistoricalItems []dependentEntry }](
+		t,
+		write("GET", snippetPath+"/dependents", "", nil),
+		200,
+	)
+	if len(history.ActiveItems) != 0 || len(history.HistoricalItems) != 1 {
+		t.Fatalf("dependents %+v", history)
+	}
+
+	aliasPath := path + "/aliases"
+	now := time.Now().UTC()
+	deletedKey := a.ArtifactID + "/preview"
+	peer.mu.Lock()
+	if got := peer.aliasReads - reads; got != 3 {
+		t.Errorf("upstream alias reads with no audit = %d, want 3", got)
+	}
+	peer.aliases[deletedKey] = artifactv1.AliasResponse{
+		ArtifactID: a.ArtifactID, Name: "preview", Revision: 7, DeletedAt: &now,
+	}
+	peer.mu.Unlock()
+	missing := expect[listResponse[aliasEntry]](t, write("GET", aliasPath, "", nil), 200)
+	peer.mu.Lock()
+	delete(peer.aliases, deletedKey)
+	peer.mu.Unlock()
+	if len(missing.Items) != 3 || missing.Items[2].VersionNumber != nil ||
+		missing.Items[1].Revision != 7 || missing.Items[1].UpdatedAt != nil {
+		t.Fatalf("aliases %+v", missing)
+	}
+	prod := aliasPath + "/production"
+	targetOne := map[string]any{"targetVersion": 1}
+	targetTwo := map[string]any{"targetVersion": 2}
+	expectCode(t, write("POST", prod+"/promote", "prod", targetOne), 403, "ForbiddenManageRequired")
+	release := expect[auditResponse](t, admin("POST", prod+"/promote", "prod", targetOne), 200)
+	if release.Status != "succeeded" || release.ToAliasRevision == nil || *release.ToAliasRevision != 1 {
+		t.Fatalf("release %+v", release)
+	}
+	if got := expect[auditResponse](
+		t,
+		admin("POST", prod+"/promote", "prod", targetOne),
+		200,
+	); got.ID != release.ID {
+		t.Fatal("release replay changed audit")
+	}
+	expectCode(t, admin("POST", prod+"/promote", "prod", targetTwo), 409, "IdempotentParameterMismatch")
+	aliases := expect[listResponse[aliasEntry]](t, write("GET", aliasPath, "", nil), 200)
+	updated := aliases.Items[2].UpdatedAt
+	if release.ResolvedAt == nil || updated == nil || !updated.Equal(*release.ResolvedAt) {
+		t.Fatalf("production updatedAt = %v, want %v", updated, release.ResolvedAt)
+	}
+	peer.mu.Lock()
+	reads = peer.aliasReads
+	peer.mu.Unlock()
+	active := expect[struct{ ActiveItems, HistoricalItems []dependentEntry }](
+		t,
+		write("GET", snippetPath+"/dependents", "", nil),
+		200,
+	)
+	if len(active.ActiveItems) != 1 || active.ActiveItems[0].Aliases[0] != "production" {
+		t.Fatalf("active dependents %+v", active)
+	}
+	peer.mu.Lock()
+	if got := peer.aliasReads - reads; got != 0 {
+		t.Errorf("upstream alias reads with local audit = %d, want 0", got)
+	}
+	peer.mu.Unlock()
+	parsed := expect[promptv1.ProjectVersion](
+		t,
+		write("POST", path+"/resolve", "", map[string]string{"alias": "production"}),
+		200,
+	)
+	if parsed.Number != 1 {
+		t.Fatalf("resolved %+v", parsed)
+	}
+	httpServer := httptest.NewServer(router)
+	defer httpServer.Close()
+	sdk, err := promptv1.NewClient(promptv1.ClientConfig{Endpoint: httpServer.URL, Token: "writer-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sdk.Close()
+	sdkResult, err := sdk.Resolve(
+		t.Context(),
+		promptv1.ResolveRequest{
+			TenantID:  "tenant",
+			ProjectID: "project",
+			AssetID:   a.ID.String(),
+			Alias:     "production",
+		},
+	)
+	if err != nil || sdkResult.VersionURI != parsed.VersionURI {
+		t.Fatalf("SDK resolved %+v: %v", sdkResult, err)
+	}
+
+	comparison := expect[compatibility](t, write("POST", prod+"/compatibility", "", targetTwo), 200)
+	if comparison.Compatible || len(comparison.BreakingChanges) == 0 || comparison.BreakingChanges[0].Field == "" ||
+		comparison.Warnings == nil {
+		t.Fatalf("compatibility %+v", comparison)
+	}
+	expect[assetResponse](t, admin("PATCH", path, "", map[string]any{"prodRequireAdmin": false}), 200)
+	blocked := expectCode(t, write("POST", prod+"/promote", "incompatible", targetTwo), 409, "SchemaIncompatible")
+	if blocked.Details["breakingChanges"] == nil || blocked.Details["warnings"] == nil {
+		t.Fatalf("compatibility details %+v", blocked.Details)
+	}
+	expectCode(
+		t,
+		admin(
+			"POST",
+			prod+"/promote",
+			"invalid-force",
+			map[string]any{"targetVersion": 2, "force": true, "reason": " "},
+		),
+		400,
+		"InvalidParameter",
+	)
+	expectCode(
+		t,
+		write(
+			"POST",
+			aliasPath+"/preview/promote",
+			"force",
+			map[string]any{"targetVersion": 2, "force": true, "reason": "migration"},
+		),
+		403,
+		"ForbiddenManageRequired",
+	)
+	expect[auditResponse](
+		t,
+		admin(
+			"POST",
+			prod+"/promote",
+			"force",
+			map[string]any{"targetVersion": 2, "force": true, "reason": "migration"},
+		),
+		200,
+	)
+	expectCode(t, admin("POST", prod+"/rollback", "missing-reason", targetOne), 400, "InvalidParameter")
+	expectCode(
+		t,
+		admin(
+			"POST",
+			prod+"/rollback",
+			"incompatible-rollback",
+			map[string]any{"targetVersion": 1, "reason": "rollback"},
+		),
+		409,
+		"SchemaIncompatible",
+	)
+	expect[auditResponse](
+		t,
+		admin(
+			"POST",
+			prod+"/rollback",
+			"rollback",
+			map[string]any{"targetVersion": 1, "force": true, "reason": "rollback"},
+		),
+		200,
+	)
+
+	t.Run("Lease and manual resolution", func(t *testing.T) {
+		exerciseLeases(t, database, peer, controller, router, path, a)
+	})
+
+	for _, alias := range []string{"staging", "preview"} {
+		env := aliasPath + "/" + alias
+		check := expect[compatibility](t, write("POST", env+"/compatibility", "", targetTwo), 200)
+		if check.Compatible || len(check.BreakingChanges) == 0 {
+			t.Fatalf("%s compatibility preview %+v", alias, check)
+		}
+		expect[auditResponse](t, write("POST", env+"/promote", "unforced", targetTwo), 200)
+	}
+	history = expect[struct{ ActiveItems, HistoricalItems []dependentEntry }](
+		t,
+		write("GET", snippetPath+"/dependents", "", nil),
+		200,
+	)
+	if len(history.ActiveItems) != 1 || strings.Join(history.ActiveItems[0].Aliases, ",") != "production" {
+		t.Fatalf("dependents used an older succeeded audit: %+v", history)
+	}
+	for _, alias := range []string{"staging", "preview"} {
+		expect[auditResponse](t, write("POST", aliasPath+"/"+alias+"/rollback", "unforced", map[string]any{
+			"targetVersion": 1, "reason": "rollback",
+		}), 200)
+	}
+
+	expectCode(t, write("POST", path+"/archive", "arch", nil), 403, "ACCESS_DENIED")
+	archived := expect[assetResponse](t, admin("POST", path+"/archive", "arch", nil), 200)
+	if archived.ArchivedAt == nil {
+		t.Fatal("archival timestamp absent")
+	}
+	expectCode(t, write("POST", path+"/drafts", "after", inline(v1source)), 409, "ArtifactArchived")
+	expectCode(t, write("POST", path+"/versions", "after", inline(v1source)), 409, "ArtifactArchived")
+	expectCode(t, admin("POST", prod+"/promote", "after", targetOne), 409, "ArtifactArchived")
+	expect[promptv1.ProjectVersion](t, write("GET", path+"/versions/1", "", nil), 200)
+	excluded := expect[listResponse[assetResponse]](t, write("GET", assetsPath+"?kind=prompt", "", nil), 200)
+	included := expect[listResponse[assetResponse]](
+		t,
+		write("GET", assetsPath+"?kind=prompt&includeArchived=true", "", nil),
+		200,
+	)
+	if len(excluded.Items) != 0 || len(included.Items) != 1 {
+		t.Fatal("archive filtering failed")
+	}
+}
+
+func TestM1RemoteCallsOutsideTransactions(t *testing.T) {
+	database := testDatabase(t)
+	peer, server := newArtifactPeer(t)
+	artifact, err := client.NewArtifact(
+		client.ArtifactConfig{Endpoint: server.URL, ServiceAPIKey: "artifact-peer-key"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = artifact.Close() })
+	_, router := testRouter(t, database, artifact)
+
+	start := func(method, path, actor, key string, value any) <-chan *httptest.ResponseRecorder {
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() { done <- requestHTTP(router, method, path, actor, key, value) }()
+		return done
+	}
+	wait := func(t *testing.T, done <-chan *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+		t.Helper()
+		select {
+		case res := <-done:
+			return res
+		case <-time.After(3 * time.Second):
+			t.Fatal("HTTP request did not return")
+			return nil
+		}
+	}
+	block := func(t *testing.T, method, path string) (<-chan struct{}, func()) {
+		t.Helper()
+		entered, resume := make(chan struct{}), make(chan struct{})
+		var first atomic.Bool
+		peer.mu.Lock()
+		peer.beforeRequest = func(r *http.Request) {
+			if r.Method == method && r.URL.Path == path && first.CompareAndSwap(false, true) {
+				close(entered)
+				select {
+				case <-resume:
+				case <-r.Context().Done():
+				}
+			}
+		}
+		peer.mu.Unlock()
+		unblock := sync.OnceFunc(func() {
+			peer.mu.Lock()
+			peer.beforeRequest = nil
+			peer.mu.Unlock()
+			close(resume)
+		})
+		t.Cleanup(unblock)
+		return entered, unblock
+	}
+	waitEntered := func(t *testing.T, entered <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-entered:
+		case <-time.After(3 * time.Second):
+			t.Fatal("HTTP request did not reach Artifact Store")
+		}
+	}
+
+	input := map[string]string{"kind": "prompt", "promptType": "text", "name": "Concurrent"}
+	var winner assetResponse
+	t.Run("create name race", func(t *testing.T) {
+		entered, unblock := block(t, "POST", "/v1/artifacts")
+		loser := start("POST", assetsPath, "writer-key", "loser", input)
+		waitEntered(t, entered)
+		winner = expect[assetResponse](
+			t,
+			wait(t, start("POST", assetsPath, "writer-key", "winner", input)),
+			201,
+		)
+		unblock()
+		expectCode(t, wait(t, loser), 409, "ResourceAlreadyExists")
+		peer.mu.Lock()
+		defer peer.mu.Unlock()
+		if len(peer.assets) != 2 {
+			t.Fatalf("got %d upstream assets, want one registered and one archived", len(peer.assets))
+		}
+		for id, asset := range peer.assets {
+			if (id == winner.ArtifactID && asset.State != artifactv1.ArtifactActive) ||
+				(id != winner.ArtifactID && asset.State != artifactv1.ArtifactArchived) {
+				t.Fatalf("unexpected upstream asset state %s: %s", id, asset.State)
+			}
+		}
+	})
+	if winner.ID == uuid.Nil {
+		t.FailNow()
+	}
+	path, remote := assetsPath+"/"+winner.ID.String(), "/v1/artifacts/"+winner.ArtifactID
+	source := map[string]any{"promptSource": map[string]any{
+		"body":            map[string]string{"template": "Publishable text"},
+		"variablesSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+	}}
+	expect[publishResponse](t, requestHTTP(router, "POST", path+"/versions", "writer-key", "publish", source), 201)
+	target := map[string]int{"targetVersion": 1}
+
+	t.Run("release rechecks elevated permission", func(t *testing.T) {
+		entered, unblock := block(t, "GET", remote)
+		releasing := start("POST", path+"/aliases/production/promote", "writer-key", "release", target)
+		waitEntered(t, entered)
+		// This update takes the same row lock as release admission.
+		expect[assetResponse](
+			t,
+			wait(t, start("PATCH", path, "admin-key", "", map[string]bool{"prodRequireAdmin": true})),
+			200,
+		)
+		unblock()
+		expectCode(t, wait(t, releasing), 403, "ForbiddenManageRequired")
+		audits := expect[listResponse[auditResponse]](
+			t,
+			requestHTTP(router, "GET", path+"/audits", "writer-key", "", nil),
+			200,
+		)
+		if len(audits.Items) != 0 {
+			t.Fatalf("denied release left audit rows: %+v", audits.Items)
+		}
+	})
+
+	t.Run("archive releases the database row lock", func(t *testing.T) {
+		entered, unblock := block(t, "POST", remote+"/archive")
+		archiving := start("POST", path+"/archive", "admin-key", "archive", nil)
+		waitEntered(t, entered)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		var locked struct{ ID uuid.UUID }
+		if err := database.WithContext(ctx).
+			Raw("SELECT id FROM prompt_assets WHERE id = ? FOR UPDATE NOWAIT", winner.ID).
+			Scan(&locked).
+			Error; err != nil ||
+			locked.ID != winner.ID {
+			t.Fatalf("could not lock asset during upstream archive: asset %s, %v", locked.ID, err)
+		}
+		staging := path + "/aliases/staging/promote"
+		expectCode(
+			t,
+			wait(t, start("POST", staging, "writer-key", "during-archive", target)),
+			409,
+			"ReleaseOperationPending",
+		)
+		unblock()
+		if asset := expect[assetResponse](t, wait(t, archiving), 200); asset.ArchivedAt == nil {
+			t.Fatal("archive did not update the local asset")
+		}
+		expectCode(
+			t,
+			wait(t, start("POST", staging, "writer-key", "after-archive", target)),
+			409,
+			"ArtifactArchived",
+		)
+	})
+
+	t.Run("release re-checks remote archive after pending lock and backfills local state", func(t *testing.T) {
+		if err := database.Model(&table.PromptAsset{}).
+			Where("id = ?", winner.ID).
+			Update("archived_at", nil).
+			Error; err != nil {
+			t.Fatal(err)
+		}
+		var calls atomic.Int32
+		peer.mu.Lock()
+		setState := func(state artifactv1.ArtifactState) {
+			a := peer.assets[winner.ArtifactID]
+			a.State = state
+			peer.assets[winner.ArtifactID] = a
+		}
+		peer.beforeRequest = func(r *http.Request) {
+			if r.Method == "GET" && r.URL.Path == remote && calls.Add(1) == 1 {
+				// Simulate the race where pre-admission saw active just before a
+				// remote archive committed with a failed local archived_at write.
+				peer.mu.Lock()
+				setState(artifactv1.ArtifactActive)
+				peer.mu.Unlock()
+			} else if r.Method == "GET" && r.URL.Path == remote {
+				peer.mu.Lock()
+				setState(artifactv1.ArtifactArchived)
+				peer.mu.Unlock()
+			}
+		}
+		peer.mu.Unlock()
+		t.Cleanup(func() {
+			peer.mu.Lock()
+			peer.beforeRequest = nil
+			setState(artifactv1.ArtifactArchived)
+			peer.mu.Unlock()
+		})
+		staging := path + "/aliases/staging/promote"
+		expectCode(
+			t,
+			wait(t, start("POST", staging, "writer-key", "after-remote-archive-local-fail", target)),
+			409,
+			"ArtifactArchived",
+		)
+		var refreshed table.PromptAsset
+		if err := database.Take(
+			&refreshed,
+			"id = ?",
+			winner.ID,
+		).Error; err != nil ||
+			refreshed.ArchivedAt == nil {
+			t.Fatalf("expected archived_at backfill, got %+v, %v", refreshed.ArchivedAt, err)
+		}
+		if calls.Load() < 2 {
+			t.Fatalf("expected GetArtifact re-check after pending insert, got %d calls", calls.Load())
+		}
+	})
+}
+
+func exerciseLeases(
+	t *testing.T,
+	database *gorm.DB,
+	peer *artifactPeer,
+	controller *Controller,
+	router http.Handler,
+	path string,
+	a assetResponse,
+) {
+	t.Helper()
+	transition := func(alias, key, token string) *httptest.ResponseRecorder {
+		return requestHTTP(
+			router,
+			"POST",
+			path+"/aliases/"+alias+"/promote",
+			token,
+			key,
+			map[string]int{"targetVersion": 1},
+		)
+	}
+	audits := func(alias string) []auditResponse {
+		return expect[listResponse[auditResponse]](
+			t,
+			requestHTTP(router, "GET", path+"/audits?alias="+alias, "writer-key", "", nil),
+			200,
+		).Items
+	}
+	expire := func(alias string) {
+		t.Helper()
+		if err := database.Model(&table.PromptReleaseAudit{}).
+			Where("asset_id = ? AND alias = ? AND status = 'pending'", a.ID, alias).
+			Update("lease_until", gorm.Expr("NOW() - INTERVAL '1 second'")).
+			Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	reconcile := func() {
+		t.Helper()
+		if err := controller.ReconcileExpired(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	entered, resume := make(chan struct{}), make(chan struct{})
+	peer.mu.Lock()
+	peer.putMode, peer.putEntered, peer.putResume = "applied", entered, resume
+	peer.mu.Unlock()
+	resumed := false
+	defer func() {
+		if !resumed {
+			close(resume)
+		}
+	}()
+	result := make(chan *httptest.ResponseRecorder, 1)
+	go func() { result <- transition("staging", "staging-one", "writer-key") }()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("alias write did not reach Artifact")
+	}
+	expectCode(t, transition("staging", "staging-two", "writer-key"), 409, "ReleaseOperationPending")
+	expectCode(
+		t,
+		requestHTTP(router, "POST", path+"/archive", "admin-key", "cannot-archive-yet", nil),
+		409,
+		"ReleaseOperationPending",
+	)
+	reconcile()
+	if stage := audits("staging"); len(stage) != 1 || stage[0].Status != "pending" {
+		t.Fatalf("unexpired release was scanned: %+v", stage)
+	}
+	close(resume)
+	resumed = true
+	select {
+	case pending := <-result:
+		expectCode(t, pending, 503, "ReleaseOutcomeUnknown")
+	case <-time.After(5 * time.Second):
+		t.Fatal("alias write did not return")
+	}
+	peer.mu.Lock()
+	peer.putEntered, peer.putResume = nil, nil
+	peer.mu.Unlock()
+	expire("staging")
+	func() {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			controller.RunReconciler(ctx, 10*time.Millisecond)
+		}()
+		defer func() { cancel(); <-done }()
+		deadline := time.NewTimer(3 * time.Second)
+		defer deadline.Stop()
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			if audits("staging")[0].Status == "succeeded" {
+				return
+			}
+			select {
+			case <-deadline.C:
+				t.Fatal("background reconciler did not close the expired lease")
+			case <-tick.C:
+			}
+		}
+	}()
+	if fixed := expect[auditResponse](
+		t,
+		transition("staging", "staging-one", "writer-key"),
+		200,
+	); fixed.ToAliasRevision == nil ||
+		*fixed.ToAliasRevision != 1 {
+		t.Fatalf("reconciliation did not record the applied revision: %+v", fixed)
+	}
+
+	peer.mu.Lock()
+	peer.putMode = "not-applied"
+	peer.mu.Unlock()
+	expectCode(t, transition("preview", "no-effect", "writer-key"), 503, "ReleaseOutcomeUnknown")
+	expire("preview")
+	reconcile()
+	expectCode(t, transition("preview", "no-effect", "writer-key"), 409, "RevisionConflict")
+
+	peer.mu.Lock()
+	peer.putMode = "conflict"
+	peer.mu.Unlock()
+	expectCode(t, transition("preview", "conflict", "writer-key"), 409, "RevisionConflict")
+	expectCode(t, transition("preview", "conflict", "writer-key"), 409, "RevisionConflict")
+
+	peer.mu.Lock()
+	peer.putMode = "jumped"
+	peer.mu.Unlock()
+	expectCode(t, transition("preview", "jumped", "writer-key"), 503, "ReleaseOutcomeUnknown")
+	expire("preview")
+	reconcile()
+	latest := audits("preview")[0]
+	if latest.Status != "unknown" {
+		t.Fatalf("unexpected audit %+v", latest)
+	}
+	reconcile()
+	if again := audits("preview")[0]; again.Status != "unknown" {
+		t.Fatal("unknown audit was rewritten")
+	}
+	expectCode(t, transition("preview", "blocked", "writer-key"), 503, "ReleaseOutcomeUnknown")
+	resolvePath := path + "/audits/" + latest.ID.String() + "/resolve"
+	resolve := map[string]any{"reason": "checked artifact audit log", "resolvedStatus": "failed"}
+	expectCode(t, requestHTTP(router, "POST", resolvePath, "writer-key", "review", resolve), 403, "ACCESS_DENIED")
+	finished := expect[auditResponse](
+		t,
+		requestHTTP(router, "POST", resolvePath, "admin-key", "review", resolve),
+		200,
+	)
+	same := expect[auditResponse](t, requestHTTP(router, "POST", resolvePath, "admin-key", "review", resolve), 200)
+	if finished.Status != "failed" || finished.ResolvedAt == nil || !finished.ResolvedAt.Equal(*same.ResolvedAt) ||
+		finished.ResolutionReason == "" {
+		t.Fatalf("manual resolution %+v / %+v", finished, same)
+	}
+	expectCode(t, requestHTTP(router, "POST", resolvePath, "admin-key", "review", map[string]any{
+		"reason": "different", "resolvedStatus": "failed",
+	}), 409, "IdempotentParameterMismatch")
+	peer.mu.Lock()
+	peer.putMode = ""
+	peer.mu.Unlock()
+	expect[auditResponse](t, transition("preview", "unlocked", "writer-key"), 200)
+	first := expect[listResponse[auditResponse]](
+		t,
+		requestHTTP(router, "GET", path+"/audits?limit=1", "writer-key", "", nil),
+		200,
+	)
+	if first.NextCursor == "" {
+		t.Fatal("missing audit cursor")
+	}
+	second := expect[listResponse[auditResponse]](
+		t,
+		requestHTTP(router, "GET", path+"/audits?limit=1&cursor="+first.NextCursor, "writer-key", "", nil),
+		200,
+	)
+	if len(second.Items) != 1 || first.Items[0].ID == second.Items[0].ID {
+		t.Fatal("invalid audit pagination")
+	}
+}
+
+func TestWriteErrorDefaultInternalError(t *testing.T) {
+	core.SetMode(core.TestMode)
+	router := core.NewEngine()
+	router.GET("/boom", func(c *core.Context) {
+		writeError(c, errors.New("unexpected database failure"))
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/boom", nil)
+	router.ServeHTTP(rec, req)
+	expectCode(t, rec, http.StatusInternalServerError, "InternalError")
+}
