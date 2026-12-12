@@ -1,4 +1,10 @@
 {
+    "consumes": [
+        "application/json"
+    ],
+    "produces": [
+        "application/json"
+    ],
     "swagger": "2.0",
     "info": {
         "description": "Tenant- and project-scoped prompt assets, drafts, immutable versions and release aliases.",
@@ -14,12 +20,6 @@
                     {
                         "BearerAuth": []
                     }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
                 ],
                 "tags": [
                     "prompts"
@@ -146,12 +146,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
                 "tags": [
                     "prompts"
                 ],
@@ -260,12 +254,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
                 "tags": [
                     "prompts"
                 ],
@@ -348,12 +336,6 @@
                     {
                         "BearerAuth": []
                     }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
                 ],
                 "tags": [
                     "prompts"
@@ -461,12 +443,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
                 "tags": [
                     "prompts"
                 ],
@@ -551,12 +527,6 @@
                     {
                         "BearerAuth": []
                     }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
                 ],
                 "tags": [
                     "prompts"
@@ -675,12 +645,6 @@
                     {
                         "BearerAuth": []
                     }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
                 ],
                 "tags": [
                     "prompts"
@@ -809,12 +773,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
                 "tags": [
                     "prompts"
                 ],
@@ -942,12 +900,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
                 "tags": [
                     "prompts"
                 ],
@@ -1047,12 +999,6 @@
                     {
                         "BearerAuth": []
                     }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
                 ],
                 "tags": [
                     "prompts"
@@ -1164,12 +1110,6 @@
                     {
                         "BearerAuth": []
                     }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
                 ],
                 "tags": [
                     "prompts"
@@ -1293,12 +1233,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
                 "tags": [
                     "prompts"
                 ],
@@ -1383,12 +1317,6 @@
                     {
                         "BearerAuth": []
                     }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
                 ],
                 "tags": [
                     "prompts"
@@ -1487,12 +1415,6 @@
                     {
                         "BearerAuth": []
                     }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
                 ],
                 "tags": [
                     "prompts"
@@ -1609,12 +1531,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
                 "tags": [
                     "prompts"
                 ],
@@ -1704,12 +1620,6 @@
                     {
                         "BearerAuth": []
                     }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
                 ],
                 "tags": [
                     "prompts"
@@ -1831,12 +1741,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
                 "tags": [
                     "prompts"
                 ],
@@ -1939,12 +1843,6 @@
                     {
                         "BearerAuth": []
                     }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
                 ],
                 "tags": [
                     "prompts"
@@ -2052,12 +1950,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
                 "tags": [
                     "prompts"
                 ],
@@ -2159,12 +2051,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
                 "tags": [
                     "prompts"
                 ],
@@ -2265,12 +2151,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
                 "tags": [
                     "prompts"
                 ],
@@ -2368,12 +2248,6 @@
                     {
                         "BearerAuth": []
                     }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
                 ],
                 "tags": [
                     "prompts"
@@ -2490,12 +2364,6 @@
                         "BearerAuth": []
                     }
                 ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
                 "tags": [
                     "prompts"
                 ],
@@ -2609,19 +2477,15 @@
             "type": "object",
             "properties": {
                 "name": {
-                    "description": "Name identifies a placeholder and must be unique within the prompt.",
                     "type": "string"
                 },
                 "required": {
-                    "description": "Required specifies whether the caller must supply placeholder messages.",
                     "type": "boolean"
                 },
                 "role": {
-                    "description": "Role is a message role or RolePlaceholder.",
                     "type": "string"
                 },
                 "template": {
-                    "description": "Template is the message text in TemplateSyntax.",
                     "type": "string"
                 }
             }
@@ -2630,14 +2494,12 @@
             "type": "object",
             "properties": {
                 "messages": {
-                    "description": "Messages is the ordered source message list for a chat prompt.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/promptspec.ChatMessageTemplate"
                     }
                 },
                 "template": {
-                    "description": "Template is the nonblank source for a text prompt.",
                     "type": "string"
                 }
             }
@@ -2646,40 +2508,33 @@
             "type": "object",
             "properties": {
                 "body": {
-                    "description": "Body contains the source templates before snippet expansion.",
                     "$ref": "#/definitions/promptspec.PromptBody"
                 },
                 "outputSchema": {
-                    "description": "OutputSchema optionally describes structured output for a chat prompt.",
                     "type": "object",
                     "additionalProperties": {}
                 },
                 "promptType": {
-                    "description": "PromptType selects the text or chat body shape.",
+                    "description": "PromptType is text or chat for prompt assets.",
                     "type": "string"
                 },
                 "recommendedModel": {
-                    "description": "RecommendedModel carries optional model recommendations in the published payload.",
                     "type": "object",
                     "additionalProperties": {}
                 },
                 "schemaVersion": {
-                    "description": "SchemaVersion must equal PromptSchemaVersion.",
                     "type": "string"
                 },
                 "snippets": {
-                    "description": "Snippets maps local template aliases to pinned snippet versions.",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/promptspec.SnippetRef"
                     }
                 },
                 "templateSyntax": {
-                    "description": "TemplateSyntax must equal the package constant TemplateSyntax.",
                     "type": "string"
                 },
                 "variablesSchema": {
-                    "description": "VariablesSchema declares template variables and their constraints and defaults.",
                     "type": "object",
                     "additionalProperties": {}
                 }
@@ -2689,59 +2544,48 @@
             "type": "object",
             "properties": {
                 "body": {
-                    "description": "Body contains the source templates before snippet expansion.",
                     "$ref": "#/definitions/promptspec.PromptBody"
                 },
                 "commitMessage": {
-                    "description": "CommitMessage records the publication message.",
                     "type": "string"
                 },
                 "compiledMessages": {
-                    "description": "CompiledMessages lists expanded chat templates and their placeholders in order.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/promptspec.ChatMessageTemplate"
                     }
                 },
                 "compiledTemplate": {
-                    "description": "CompiledTemplate is the expanded text template for a text prompt.",
                     "type": "string"
                 },
                 "contentDigest": {
-                    "description": "ContentDigest is the PromptContentDigest of the compiled version.",
                     "type": "string"
                 },
                 "outputSchema": {
-                    "description": "OutputSchema optionally describes structured output for a chat prompt.",
                     "type": "object",
                     "additionalProperties": {}
                 },
                 "promptType": {
-                    "description": "PromptType selects the text or chat body shape.",
+                    "description": "PromptType is text or chat for prompt assets.",
                     "type": "string"
                 },
                 "recommendedModel": {
-                    "description": "RecommendedModel carries optional model recommendations in the published payload.",
                     "type": "object",
                     "additionalProperties": {}
                 },
                 "schemaVersion": {
-                    "description": "SchemaVersion must equal PromptSchemaVersion.",
                     "type": "string"
                 },
                 "snippets": {
-                    "description": "Snippets maps local template aliases to pinned snippet versions.",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/promptspec.SnippetRef"
                     }
                 },
                 "templateSyntax": {
-                    "description": "TemplateSyntax must equal the package constant TemplateSyntax.",
                     "type": "string"
                 },
                 "variablesSchema": {
-                    "description": "VariablesSchema declares template variables and their constraints and defaults.",
                     "type": "object",
                     "additionalProperties": {}
                 }
@@ -2751,14 +2595,12 @@
             "type": "object",
             "properties": {
                 "snippetURIs": {
-                    "description": "SnippetURIs lists the pinned snippet URIs ordered by local alias.",
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
                 "variablesDigest": {
-                    "description": "VariablesDigest hashes the combined defaults and runtime variables.",
                     "type": "string"
                 }
             }
@@ -2767,11 +2609,9 @@
             "type": "object",
             "properties": {
                 "content": {
-                    "description": "Content is the rendered or caller-supplied message text.",
                     "type": "string"
                 },
                 "role": {
-                    "description": "Role is RoleSystem, RoleUser, or RoleAssistant.",
                     "type": "string"
                 }
             }
@@ -2780,11 +2620,9 @@
             "type": "object",
             "properties": {
                 "artifactURI": {
-                    "description": "ArtifactURI locates the immutable prompt-snippet version.",
                     "type": "string"
                 },
                 "contentDigest": {
-                    "description": "ContentDigest is the expected SnippetContentDigest of that version.",
                     "type": "string"
                 }
             }
@@ -2793,15 +2631,12 @@
             "type": "object",
             "properties": {
                 "category": {
-                    "description": "Category is a nonempty UTF-8 category.",
                     "type": "string"
                 },
                 "content": {
-                    "description": "Content is the snippet text. It can contain escapes for literal template markers.",
                     "type": "string"
                 },
                 "schemaVersion": {
-                    "description": "SchemaVersion must equal SnippetSchemaVersion.",
                     "type": "string"
                 }
             }
@@ -2810,23 +2645,18 @@
             "type": "object",
             "properties": {
                 "category": {
-                    "description": "Category is a nonempty UTF-8 category.",
                     "type": "string"
                 },
                 "commitMessage": {
-                    "description": "CommitMessage records the publication message.",
                     "type": "string"
                 },
                 "content": {
-                    "description": "Content is the snippet text. It can contain escapes for literal template markers.",
                     "type": "string"
                 },
                 "contentDigest": {
-                    "description": "ContentDigest is the SnippetContentDigest of the version.",
                     "type": "string"
                 },
                 "schemaVersion": {
-                    "description": "SchemaVersion must equal SnippetSchemaVersion.",
                     "type": "string"
                 }
             }
@@ -2844,7 +2674,7 @@
                     ]
                 },
                 "revision": {
-                    "description": "Revision is the alias revision; zero indicates that it has never been set.",
+                    "description": "Revision is the alias revision; zero indicates it has never been set.",
                     "type": "integer"
                 },
                 "updatedAt": {
@@ -2852,15 +2682,15 @@
                     "type": "string"
                 },
                 "versionID": {
-                    "description": "VersionID is the current immutable version ID, if the alias is set.",
+                    "description": "VersionID is the current immutable version ID, if set.",
                     "type": "string"
                 },
                 "versionNumber": {
-                    "description": "VersionNumber is the active published sequence number, if the alias is set.",
+                    "description": "VersionNumber is the active published sequence number, if set.",
                     "type": "integer"
                 },
                 "versionURI": {
-                    "description": "VersionURI locates the current immutable version, if the alias is set.",
+                    "description": "VersionURI locates the current immutable version, if set.",
                     "type": "string"
                 }
             }
@@ -2893,7 +2723,7 @@
                     "type": "string"
                 },
                 "kind": {
-                    "description": "Kind identifies a prompt or snippet.",
+                    "description": "Kind is prompt or snippet.",
                     "type": "string",
                     "enum": [
                         "prompt",
@@ -2908,7 +2738,7 @@
                     }
                 },
                 "latestVersion": {
-                    "description": "LatestVersion is the latest published version recorded locally; zero indicates no published version.",
+                    "description": "LatestVersion is the latest published version recorded locally; zero if unpublished.",
                     "type": "integer"
                 },
                 "name": {
@@ -2916,7 +2746,7 @@
                     "type": "string"
                 },
                 "prodRequireAdmin": {
-                    "description": "ProdRequireAdmin requires manage access in the selected scope for production releases.",
+                    "description": "ProdRequireAdmin requires manage access for production releases.",
                     "type": "boolean"
                 },
                 "prodRequireEval": {
@@ -2956,7 +2786,7 @@
                     }
                 },
                 "warnings": {
-                    "description": "Warnings contains the other schema changes callers may want to review.",
+                    "description": "Warnings contains other schema changes callers may want to review.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/promptv1.CompatibilityIssue"
@@ -3013,7 +2843,6 @@
             ],
             "properties": {
                 "targetVersion": {
-                    "description": "TargetVersion is the published version number to check.",
                     "type": "integer",
                     "minimum": 1
                 }
@@ -3034,7 +2863,7 @@
                     "type": "boolean"
                 },
                 "currentVersion": {
-                    "description": "CurrentVersion is the alias target at the time of the check, if one exists.",
+                    "description": "CurrentVersion is the alias target at check time, if one exists.",
                     "type": "integer"
                 },
                 "targetVersion": {
@@ -3083,11 +2912,11 @@
                     "maxLength": 128
                 },
                 "prodRequireAdmin": {
-                    "description": "ProdRequireAdmin requires manage access in the selected scope for production releases.",
+                    "description": "ProdRequireAdmin requires manage access for production releases.",
                     "type": "boolean"
                 },
                 "promptType": {
-                    "description": "PromptType is text or chat for prompts and must be omitted for snippets.",
+                    "description": "PromptType is text or chat for prompts and omitted for snippets.",
                     "type": "string",
                     "enum": [
                         "text",
@@ -3108,7 +2937,7 @@
                     "$ref": "#/definitions/promptspec.SnippetSourcePayload"
                 },
                 "sourceVersionNumber": {
-                    "description": "SourceVersionNumber copies the source from a published version of this asset.",
+                    "description": "SourceVersionNumber copies source from a published version.",
                     "type": "integer",
                     "minimum": 1
                 }
@@ -3118,10 +2947,9 @@
             "type": "object",
             "properties": {
                 "aliases": {
-                    "description": "Aliases lists release aliases that point to the referencing prompt version.",
+                    "description": "Aliases lists release aliases pointing to the referencing prompt version.",
                     "type": "array",
                     "items": {
-                        "description": "Alias identifies the staging, preview or production environment.",
                         "type": "string",
                         "enum": [
                             "staging",
@@ -3191,7 +3019,7 @@
                     "type": "string"
                 },
                 "kind": {
-                    "description": "Kind identifies a prompt or snippet.",
+                    "description": "Kind is prompt or snippet.",
                     "type": "string",
                     "enum": [
                         "prompt",
@@ -3241,7 +3069,6 @@
             "type": "object",
             "properties": {
                 "items": {
-                    "description": "Items contains staging, preview and production, in that order.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/promptv1.Alias"
@@ -3325,7 +3152,7 @@
                     "type": "string"
                 },
                 "kind": {
-                    "description": "Kind identifies a prompt or snippet.",
+                    "description": "Kind is prompt or snippet.",
                     "type": "string",
                     "enum": [
                         "prompt",
@@ -3337,7 +3164,7 @@
                     "type": "integer"
                 },
                 "promptPayload": {
-                    "description": "PromptPayload contains the compiled prompt when the asset kind is prompt.",
+                    "description": "PromptPayload contains the compiled prompt when kind is prompt.",
                     "$ref": "#/definitions/promptspec.PromptVersionPayload"
                 },
                 "publishedAt": {
@@ -3345,7 +3172,7 @@
                     "type": "string"
                 },
                 "snippetPayload": {
-                    "description": "SnippetPayload contains the compiled snippet when the asset kind is snippet.",
+                    "description": "SnippetPayload contains the compiled snippet when kind is snippet.",
                     "$ref": "#/definitions/promptspec.SnippetVersionPayload"
                 },
                 "versionID": {
@@ -3367,7 +3194,7 @@
                     "maxLength": 512
                 },
                 "deleteDraftAfterPublish": {
-                    "description": "DeleteDraftAfterPublish requests cleanup of the published draft revision. The HTTP default is true.",
+                    "description": "DeleteDraftAfterPublish requests cleanup of the published draft revision.",
                     "type": "boolean",
                     "default": true
                 },
@@ -3406,6 +3233,7 @@
                     ]
                 },
                 "version": {
+                    "description": "Version is the published immutable version.",
                     "$ref": "#/definitions/promptv1.ProjectVersion"
                 }
             }
@@ -3459,7 +3287,7 @@
                     "type": "string"
                 },
                 "leaseUntil": {
-                    "description": "LeaseUntil is the deadline for a pending transition before reconciliation can inspect it.",
+                    "description": "LeaseUntil is the deadline for a pending transition before reconciliation.",
                     "type": "string"
                 },
                 "projectID": {
@@ -3707,7 +3535,6 @@
             "type": "object",
             "properties": {
                 "field": {
-                    "description": "Field is the dotted JSON field path.",
                     "type": "string"
                 }
             }
@@ -3720,7 +3547,7 @@
                     "type": "string"
                 },
                 "details": {
-                    "description": "Details identifies the invalid field when the validator supplies a path.",
+                    "description": "Details identifies the invalid field when supplied.",
                     "$ref": "#/definitions/promptv1.ValidationDetails"
                 },
                 "message": {

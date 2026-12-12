@@ -8,79 +8,42 @@ import (
 
 // ResolveRequest selects an immutable version number or an environment alias in the SDK.
 type ResolveRequest struct {
-	// TenantID is the Forge tenant ID.
-	TenantID string `json:"-"`
-
-	// ProjectID is the Forge project ID. Leave it empty for a tenant-scoped prompt.
-	ProjectID string `json:"-"`
-
-	// AssetID is the Prompt Studio asset ID.
-	AssetID string `json:"-"`
-
-	// Alias selects staging, preview or production instead of a fixed version.
-	Alias ReleaseAlias `json:"alias,omitempty" enums:"staging,preview,production"`
-
-	// VersionNumber selects an immutable version instead of a release alias.
-	VersionNumber int64 `json:"versionNumber,omitempty"`
+	TenantID      string       `json:"-"`                                                                       // TenantID is the Forge tenant ID.
+	ProjectID     string       `json:"-"`                                                                       // ProjectID is the Forge project ID; empty selects tenant-scoped prompts.
+	AssetID       string       `json:"-"`                                                                       // AssetID is the Prompt Studio asset ID.
+	Alias         ReleaseAlias `json:"alias,omitempty" swaggertype:"string" enums:"staging,preview,production"` // Alias selects staging, preview or production instead of a fixed version.
+	VersionNumber int64        `json:"versionNumber,omitempty"`                                                 // VersionNumber selects an immutable version instead of a release alias.
 }
 
 // ProjectVersion contains the immutable compiled content of a prompt or snippet version.
 type ProjectVersion struct {
-	// AssetID is the Prompt Studio asset ID.
-	AssetID string `json:"assetID"`
-
-	// Kind identifies a prompt or snippet.
-	Kind AssetKind `json:"kind" enums:"prompt,snippet"`
-
-	// VersionID is the immutable version ID in Artifact Store.
-	VersionID string `json:"versionID"`
-
-	// Number is the positive sequence number assigned at publication.
-	Number int64 `json:"number"`
-
-	// VersionURI locates the immutable version in Artifact Store.
-	VersionURI string `json:"versionURI"`
-
-	// PromptPayload contains the compiled prompt when the asset kind is prompt.
-	PromptPayload *promptspec.PromptVersionPayload `json:"promptPayload,omitempty"`
-
-	// SnippetPayload contains the compiled snippet when the asset kind is snippet.
-	SnippetPayload *promptspec.SnippetVersionPayload `json:"snippetPayload,omitempty"`
-
-	// CreatedBy identifies the actor who published the version.
-	CreatedBy string `json:"createdBy,omitempty"`
-
-	// PublishedAt records when the immutable version was published.
-	PublishedAt time.Time `json:"publishedAt"`
+	AssetID        string                            `json:"assetID"`                     // AssetID is the Prompt Studio asset ID.
+	Kind           AssetKind                         `json:"kind" enums:"prompt,snippet"` // Kind identifies a prompt or snippet.
+	VersionID      string                            `json:"versionID"`                   // VersionID is the immutable version ID in Artifact Store.
+	Number         int64                             `json:"number"`                      // Number is the positive sequence number assigned at publication.
+	VersionURI     string                            `json:"versionURI"`                  // VersionURI locates the immutable version in Artifact Store.
+	PromptPayload  *promptspec.PromptVersionPayload  `json:"promptPayload,omitempty"`     // PromptPayload contains the compiled prompt when kind is prompt.
+	SnippetPayload *promptspec.SnippetVersionPayload `json:"snippetPayload,omitempty"`    // SnippetPayload contains the compiled snippet when kind is snippet.
+	CreatedBy      string                            `json:"createdBy,omitempty"`         // CreatedBy identifies the actor who published the version.
+	PublishedAt    time.Time                         `json:"publishedAt"`                 // PublishedAt records when the immutable version was published.
 }
 
 // ResolveResponse contains the resolved version and per-call cache and fallback information.
 type ResolveResponse struct {
 	ProjectVersion
-
-	// CacheHit reports whether the SDK served a cached version.
-	CacheHit bool `json:"-"`
-
-	// FallbackUsed reports whether the SDK rendered the caller-supplied fallback.
-	FallbackUsed bool `json:"-"`
+	CacheHit     bool `json:"-"` // CacheHit reports whether the SDK served a cached version.
+	FallbackUsed bool `json:"-"` // FallbackUsed reports whether the SDK rendered the caller-supplied fallback.
 }
 
 // VersionSelector selects a prompt by version number or alias.
 type VersionSelector struct {
-	// VersionNumber selects an immutable version. Omit when alias is supplied.
-	VersionNumber *int64 `json:"versionNumber"`
-
-	// Alias selects staging, preview or production. Omit when versionNumber is supplied.
-	Alias *ReleaseAlias `json:"alias" enums:"staging,preview,production"`
+	VersionNumber *int64        `json:"versionNumber"`                                                 // VersionNumber selects an immutable version. Omit when alias is supplied.
+	Alias         *ReleaseAlias `json:"alias" swaggertype:"string" enums:"staging,preview,production"` // Alias selects staging, preview or production. Omit when versionNumber is supplied.
 }
 
 // ResolveQuery selects a prompt version with the GET resolve route.
 type ResolveQuery struct {
 	AssetPath
-
-	// Aliases holds alias query values and allows duplicate selectors to be rejected.
-	Aliases []ReleaseAlias `json:"-" form:"alias" uri:"-"`
-
-	// Versions holds version query values as positive decimal numbers.
-	Versions []string `json:"-" form:"version" uri:"-"`
+	Aliases  []ReleaseAlias `json:"-" form:"alias" uri:"-"`   // Aliases holds alias query values so duplicate selectors can be rejected.
+	Versions []string       `json:"-" form:"version" uri:"-"` // Versions holds version query values as positive decimal numbers.
 }

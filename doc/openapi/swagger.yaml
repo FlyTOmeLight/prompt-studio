@@ -1,4 +1,6 @@
 basePath: /
+consumes:
+- application/json
 definitions:
   apierr.Error:
     properties:
@@ -18,174 +20,126 @@ definitions:
   promptspec.ChatMessageTemplate:
     properties:
       name:
-        description: Name identifies a placeholder and must be unique within the prompt.
         type: string
       required:
-        description: Required specifies whether the caller must supply placeholder
-          messages.
         type: boolean
       role:
-        description: Role is a message role or RolePlaceholder.
         type: string
       template:
-        description: Template is the message text in TemplateSyntax.
         type: string
     type: object
   promptspec.PromptBody:
     properties:
       messages:
-        description: Messages is the ordered source message list for a chat prompt.
         items:
           $ref: '#/definitions/promptspec.ChatMessageTemplate'
         type: array
       template:
-        description: Template is the nonblank source for a text prompt.
         type: string
     type: object
   promptspec.PromptSourcePayload:
     properties:
       body:
         $ref: '#/definitions/promptspec.PromptBody'
-        description: Body contains the source templates before snippet expansion.
       outputSchema:
         additionalProperties: {}
-        description: OutputSchema optionally describes structured output for a chat
-          prompt.
         type: object
       promptType:
-        description: PromptType selects the text or chat body shape.
+        description: PromptType is text or chat for prompt assets.
         type: string
       recommendedModel:
         additionalProperties: {}
-        description: RecommendedModel carries optional model recommendations in the
-          published payload.
         type: object
       schemaVersion:
-        description: SchemaVersion must equal PromptSchemaVersion.
         type: string
       snippets:
         additionalProperties:
           $ref: '#/definitions/promptspec.SnippetRef'
-        description: Snippets maps local template aliases to pinned snippet versions.
         type: object
       templateSyntax:
-        description: TemplateSyntax must equal the package constant TemplateSyntax.
         type: string
       variablesSchema:
         additionalProperties: {}
-        description: VariablesSchema declares template variables and their constraints
-          and defaults.
         type: object
     type: object
   promptspec.PromptVersionPayload:
     properties:
       body:
         $ref: '#/definitions/promptspec.PromptBody'
-        description: Body contains the source templates before snippet expansion.
       commitMessage:
-        description: CommitMessage records the publication message.
         type: string
       compiledMessages:
-        description: CompiledMessages lists expanded chat templates and their placeholders
-          in order.
         items:
           $ref: '#/definitions/promptspec.ChatMessageTemplate'
         type: array
       compiledTemplate:
-        description: CompiledTemplate is the expanded text template for a text prompt.
         type: string
       contentDigest:
-        description: ContentDigest is the PromptContentDigest of the compiled version.
         type: string
       outputSchema:
         additionalProperties: {}
-        description: OutputSchema optionally describes structured output for a chat
-          prompt.
         type: object
       promptType:
-        description: PromptType selects the text or chat body shape.
+        description: PromptType is text or chat for prompt assets.
         type: string
       recommendedModel:
         additionalProperties: {}
-        description: RecommendedModel carries optional model recommendations in the
-          published payload.
         type: object
       schemaVersion:
-        description: SchemaVersion must equal PromptSchemaVersion.
         type: string
       snippets:
         additionalProperties:
           $ref: '#/definitions/promptspec.SnippetRef'
-        description: Snippets maps local template aliases to pinned snippet versions.
         type: object
       templateSyntax:
-        description: TemplateSyntax must equal the package constant TemplateSyntax.
         type: string
       variablesSchema:
         additionalProperties: {}
-        description: VariablesSchema declares template variables and their constraints
-          and defaults.
         type: object
     type: object
   promptspec.RenderManifest:
     properties:
       snippetURIs:
-        description: SnippetURIs lists the pinned snippet URIs ordered by local alias.
         items:
           type: string
         type: array
       variablesDigest:
-        description: VariablesDigest hashes the combined defaults and runtime variables.
         type: string
     type: object
   promptspec.RenderedMessage:
     properties:
       content:
-        description: Content is the rendered or caller-supplied message text.
         type: string
       role:
-        description: Role is RoleSystem, RoleUser, or RoleAssistant.
         type: string
     type: object
   promptspec.SnippetRef:
     properties:
       artifactURI:
-        description: ArtifactURI locates the immutable prompt-snippet version.
         type: string
       contentDigest:
-        description: ContentDigest is the expected SnippetContentDigest of that version.
         type: string
     type: object
   promptspec.SnippetSourcePayload:
     properties:
       category:
-        description: Category is a nonempty UTF-8 category.
         type: string
       content:
-        description: Content is the snippet text. It can contain escapes for literal
-          template markers.
         type: string
       schemaVersion:
-        description: SchemaVersion must equal SnippetSchemaVersion.
         type: string
     type: object
   promptspec.SnippetVersionPayload:
     properties:
       category:
-        description: Category is a nonempty UTF-8 category.
         type: string
       commitMessage:
-        description: CommitMessage records the publication message.
         type: string
       content:
-        description: Content is the snippet text. It can contain escapes for literal
-          template markers.
         type: string
       contentDigest:
-        description: ContentDigest is the SnippetContentDigest of the version.
         type: string
       schemaVersion:
-        description: SchemaVersion must equal SnippetSchemaVersion.
         type: string
     type: object
   promptv1.Alias:
@@ -198,24 +152,21 @@ definitions:
         - production
         type: string
       revision:
-        description: Revision is the alias revision; zero indicates that it has never
-          been set.
+        description: Revision is the alias revision; zero indicates it has never been
+          set.
         type: integer
       updatedAt:
         description: UpdatedAt records when Prompt Studio last confirmed a release
           to this alias.
         type: string
       versionID:
-        description: VersionID is the current immutable version ID, if the alias is
-          set.
+        description: VersionID is the current immutable version ID, if set.
         type: string
       versionNumber:
-        description: VersionNumber is the active published sequence number, if the
-          alias is set.
+        description: VersionNumber is the active published sequence number, if set.
         type: integer
       versionURI:
-        description: VersionURI locates the current immutable version, if the alias
-          is set.
+        description: VersionURI locates the current immutable version, if set.
         type: string
     type: object
   promptv1.AssetResponse:
@@ -239,7 +190,7 @@ definitions:
         description: ID is the unique identifier of this record.
         type: string
       kind:
-        description: Kind identifies a prompt or snippet.
+        description: Kind is prompt or snippet.
         enum:
         - prompt
         - snippet
@@ -251,14 +202,13 @@ definitions:
         type: object
       latestVersion:
         description: LatestVersion is the latest published version recorded locally;
-          zero indicates no published version.
+          zero if unpublished.
         type: integer
       name:
         description: Name is the human-readable asset name.
         type: string
       prodRequireAdmin:
-        description: ProdRequireAdmin requires manage access in the selected scope
-          for production releases.
+        description: ProdRequireAdmin requires manage access for production releases.
         type: boolean
       prodRequireEval:
         description: ProdRequireEval records whether production releases require a
@@ -290,8 +240,7 @@ definitions:
           $ref: '#/definitions/promptv1.CompatibilityIssue'
         type: array
       warnings:
-        description: Warnings contains the other schema changes callers may want to
-          review.
+        description: Warnings contains other schema changes callers may want to review.
         items:
           $ref: '#/definitions/promptv1.CompatibilityIssue'
         type: array
@@ -329,7 +278,6 @@ definitions:
   promptv1.CompatibilityRequest:
     properties:
       targetVersion:
-        description: TargetVersion is the published version number to check.
         minimum: 1
         type: integer
     required:
@@ -346,8 +294,7 @@ definitions:
         description: Compatible reports whether the target preserves the current contract.
         type: boolean
       currentVersion:
-        description: CurrentVersion is the alias target at the time of the check,
-          if one exists.
+        description: CurrentVersion is the alias target at check time, if one exists.
         type: integer
       targetVersion:
         description: TargetVersion is the candidate published version.
@@ -380,12 +327,10 @@ definitions:
         maxLength: 128
         type: string
       prodRequireAdmin:
-        description: ProdRequireAdmin requires manage access in the selected scope
-          for production releases.
+        description: ProdRequireAdmin requires manage access for production releases.
         type: boolean
       promptType:
-        description: PromptType is text or chat for prompts and must be omitted for
-          snippets.
+        description: PromptType is text or chat for prompts and omitted for snippets.
         enum:
         - text
         - chat
@@ -403,18 +348,16 @@ definitions:
         $ref: '#/definitions/promptspec.SnippetSourcePayload'
         description: SnippetSource contains editable source for a snippet.
       sourceVersionNumber:
-        description: SourceVersionNumber copies the source from a published version
-          of this asset.
+        description: SourceVersionNumber copies source from a published version.
         minimum: 1
         type: integer
     type: object
   promptv1.Dependent:
     properties:
       aliases:
-        description: Aliases lists release aliases that point to the referencing prompt
+        description: Aliases lists release aliases pointing to the referencing prompt
           version.
         items:
-          description: Alias identifies the staging, preview or production environment.
           enum:
           - staging
           - preview
@@ -469,7 +412,7 @@ definitions:
         description: DraftID is the upstream draft identifier.
         type: string
       kind:
-        description: Kind identifies a prompt or snippet.
+        description: Kind is prompt or snippet.
         enum:
         - prompt
         - snippet
@@ -505,7 +448,6 @@ definitions:
   promptv1.ListAliasesResponse:
     properties:
       items:
-        description: Items contains staging, preview and production, in that order.
         items:
           $ref: '#/definitions/promptv1.Alias'
         type: array
@@ -563,7 +505,7 @@ definitions:
         description: CreatedBy identifies the actor who published the version.
         type: string
       kind:
-        description: Kind identifies a prompt or snippet.
+        description: Kind is prompt or snippet.
         enum:
         - prompt
         - snippet
@@ -573,15 +515,13 @@ definitions:
         type: integer
       promptPayload:
         $ref: '#/definitions/promptspec.PromptVersionPayload'
-        description: PromptPayload contains the compiled prompt when the asset kind
-          is prompt.
+        description: PromptPayload contains the compiled prompt when kind is prompt.
       publishedAt:
         description: PublishedAt records when the immutable version was published.
         type: string
       snippetPayload:
         $ref: '#/definitions/promptspec.SnippetVersionPayload'
-        description: SnippetPayload contains the compiled snippet when the asset kind
-          is snippet.
+        description: SnippetPayload contains the compiled snippet when kind is snippet.
       versionID:
         description: VersionID is the immutable version ID in Artifact Store.
         type: string
@@ -598,7 +538,7 @@ definitions:
       deleteDraftAfterPublish:
         default: true
         description: DeleteDraftAfterPublish requests cleanup of the published draft
-          revision. The HTTP default is true.
+          revision.
         type: boolean
       draftID:
         description: DraftID is the upstream draft identifier.
@@ -629,6 +569,7 @@ definitions:
         type: string
       version:
         $ref: '#/definitions/promptv1.ProjectVersion'
+        description: Version is the published immutable version.
     type: object
   promptv1.ReleaseAudit:
     properties:
@@ -668,8 +609,7 @@ definitions:
         description: ID is the unique identifier of this record.
         type: string
       leaseUntil:
-        description: LeaseUntil is the deadline for a pending transition before reconciliation
-          can inspect it.
+        description: LeaseUntil is the deadline for a pending transition before reconciliation.
         type: string
       projectID:
         description: ProjectID is the Forge project ID, omitted for tenant-scoped
@@ -859,7 +799,6 @@ definitions:
   promptv1.ValidationDetails:
     properties:
       field:
-        description: Field is the dotted JSON field path.
         type: string
     type: object
   promptv1.ValidationErrorResponse:
@@ -869,8 +808,7 @@ definitions:
         type: string
       details:
         $ref: '#/definitions/promptv1.ValidationDetails'
-        description: Details identifies the invalid field when the validator supplies
-          a path.
+        description: Details identifies the invalid field when supplied.
       message:
         description: Message 详细错误信息
         type: string
@@ -926,8 +864,6 @@ info:
 paths:
   /v1/prompts:
     get:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -973,8 +909,6 @@ paths:
         in: query
         name: includeArchived
         type: boolean
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -1014,8 +948,6 @@ paths:
       tags:
       - prompts
     post:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1039,8 +971,6 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/promptv1.CreateAssetRequest'
-      produces:
-      - application/json
       responses:
         "201":
           description: Created
@@ -1089,8 +1019,6 @@ paths:
       - prompts
   /v1/prompts/{id}:
     get:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1106,8 +1034,6 @@ paths:
         name: id
         required: true
         type: string
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -1147,8 +1073,6 @@ paths:
       tags:
       - prompts
     patch:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1170,8 +1094,6 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/promptv1.UpdateAssetRequest'
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -1220,8 +1142,6 @@ paths:
       - prompts
   /v1/prompts/{id}/aliases:
     get:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1237,8 +1157,6 @@ paths:
         name: id
         required: true
         type: string
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -1279,8 +1197,6 @@ paths:
       - prompts
   /v1/prompts/{id}/aliases/{alias}/compatibility:
     post:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1311,8 +1227,6 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/promptv1.CompatibilityRequest'
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -1361,8 +1275,6 @@ paths:
       - prompts
   /v1/prompts/{id}/aliases/{alias}/promote:
     post:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1400,8 +1312,6 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/promptv1.ReleaseRequest'
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -1450,8 +1360,6 @@ paths:
       - prompts
   /v1/prompts/{id}/aliases/{alias}/rollback:
     post:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1489,8 +1397,6 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/promptv1.RollbackRequest'
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -1539,8 +1445,6 @@ paths:
       - prompts
   /v1/prompts/{id}/archive:
     post:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1563,8 +1467,6 @@ paths:
         name: Idempotency-Key
         required: true
         type: string
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -1609,8 +1511,6 @@ paths:
       - prompts
   /v1/prompts/{id}/audits:
     get:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1645,8 +1545,6 @@ paths:
         in: query
         name: alias
         type: string
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -1687,8 +1585,6 @@ paths:
       - prompts
   /v1/prompts/{id}/audits/{auditID}/resolve:
     post:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1722,8 +1618,6 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/promptv1.ResolveAuditRequest'
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -1772,8 +1666,6 @@ paths:
       - prompts
   /v1/prompts/{id}/dependents:
     get:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1789,8 +1681,6 @@ paths:
         name: id
         required: true
         type: string
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -1831,8 +1721,6 @@ paths:
       - prompts
   /v1/prompts/{id}/drafts:
     get:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1859,8 +1747,6 @@ paths:
         in: query
         name: cursor
         type: string
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -1900,8 +1786,6 @@ paths:
       tags:
       - prompts
     post:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -1930,8 +1814,6 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/promptv1.CreateDraftRequest'
-      produces:
-      - application/json
       responses:
         "201":
           description: Created
@@ -1980,8 +1862,6 @@ paths:
       - prompts
   /v1/prompts/{id}/drafts/{draftID}:
     delete:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -2008,8 +1888,6 @@ paths:
         name: expectedRevision
         required: true
         type: integer
-      produces:
-      - application/json
       responses:
         "204":
           description: Draft deleted
@@ -2051,8 +1929,6 @@ paths:
       tags:
       - prompts
     get:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -2073,8 +1949,6 @@ paths:
         name: draftID
         required: true
         type: string
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -2114,8 +1988,6 @@ paths:
       tags:
       - prompts
     put:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -2149,8 +2021,6 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/promptv1.UpdateDraftRequest'
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -2199,8 +2069,6 @@ paths:
       - prompts
   /v1/prompts/{id}/render:
     post:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -2222,8 +2090,6 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/promptv1.RenderRequest'
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -2272,8 +2138,6 @@ paths:
       - prompts
   /v1/prompts/{id}/resolve:
     get:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -2302,8 +2166,6 @@ paths:
         minimum: 1
         name: version
         type: integer
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -2343,8 +2205,6 @@ paths:
       tags:
       - prompts
     post:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -2366,8 +2226,6 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/promptv1.VersionSelector'
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -2412,8 +2270,6 @@ paths:
       - prompts
   /v1/prompts/{id}/versions:
     get:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -2440,8 +2296,6 @@ paths:
         in: query
         name: cursor
         type: string
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -2481,8 +2335,6 @@ paths:
       tags:
       - prompts
     post:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -2511,8 +2363,6 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/promptv1.PublishVersionRequest'
-      produces:
-      - application/json
       responses:
         "201":
           description: Created
@@ -2561,8 +2411,6 @@ paths:
       - prompts
   /v1/prompts/{id}/versions/{number}:
     get:
-      consumes:
-      - application/json
       parameters:
       - description: Tenant scope selection
         in: header
@@ -2584,8 +2432,6 @@ paths:
         name: number
         required: true
         type: integer
-      produces:
-      - application/json
       responses:
         "200":
           description: OK
@@ -2624,6 +2470,8 @@ paths:
       summary: Get a published version
       tags:
       - prompts
+produces:
+- application/json
 securityDefinitions:
   BearerAuth:
     description: Bearer token accepted by Forge Tenant.

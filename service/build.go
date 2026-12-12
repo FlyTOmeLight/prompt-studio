@@ -14,7 +14,7 @@ import (
 	core "github.com/FlyTOmeLight/server-go/pkg"
 )
 
-// Build assembles the use of PostgreSQL and the two trusted peer services.
+// Build wires PostgreSQL, readiness and the Prompt Studio service.
 func Build(ctx context.Context, runtime *app.Runtime, cfg *Config) error {
 	if cfg == nil {
 		return errors.New("Prompt Studio config is required")
@@ -35,8 +35,8 @@ func Build(ctx context.Context, runtime *app.Runtime, cfg *Config) error {
 	}
 
 	service, err := New(ctx, database.DB, Options{
-		AutoMigrate: cfg.DB.AutoMigrate, TenantConfig: cfg.ForgeTenant, ArtifactConfig: cfg.Artifact,
-		ReconcileInterval: cfg.ReleaseReconcileInterval,
+		AutoMigrate: cfg.DB.AutoMigrate, TenantConfig: cfg.ForgeTenant,
+		ArtifactConfig: cfg.Artifact, ReconcileInterval: cfg.ReleaseReconcileInterval,
 	})
 	if err != nil {
 		return err
@@ -49,8 +49,8 @@ func Build(ctx context.Context, runtime *app.Runtime, cfg *Config) error {
 
 // SetupHTTP keeps enabled diagnostics on the framework's admin listener.
 func SetupHTTP(_ *core.Engine, config *conf.Config) error {
-	http := config.HTTPServer
-	if (http.MetricsEnable || http.PprofEnable) && http.AdminListen == "" {
+	server := config.HTTPServer
+	if (server.MetricsEnable || server.PprofEnable) && server.AdminListen == "" {
 		return errors.New("HTTPServer.AdminListen is required when metrics or pprof is enabled")
 	}
 	return nil
