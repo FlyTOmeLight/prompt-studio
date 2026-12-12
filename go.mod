@@ -5,7 +5,7 @@ go 1.27.1
 require (
 	github.com/FlyTOmeLight/artifact-go v0.6.0
 	github.com/FlyTOmeLight/forge-tenant-api v0.15.0
-	github.com/FlyTOmeLight/prompt-studio/pkg/promptspec v0.0.0
+	github.com/FlyTOmeLight/prompt-studio/pkg/promptspec v0.1.0
 	github.com/FlyTOmeLight/server-go v0.19.2
 	github.com/creasty/defaults v1.11.0
 	github.com/go-playground/validator/v10 v10.30.5
