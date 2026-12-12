@@ -1,5 +1,9 @@
 import type {
   Action,
+  PlaygroundRequest,
+  PlaygroundCell,
+  EvalRun,
+  GoldenEvalRequest,
   Alias,
   Asset,
   Audit,
@@ -80,7 +84,7 @@ export function client(scope: Scope) {
     if (scope.project) headers.set("x-forge-project-id", scope.project);
     if (method !== "GET") headers.set("Idempotency-Key", idempotencyKey());
     if (data !== undefined) headers.set("Content-Type", "application/json");
-    const res = await fetch("/v1/prompts" + path, {
+    const res = await fetch("/v1" + path, {
       method,
       headers,
       body: JSON.stringify(data),
@@ -100,14 +104,20 @@ export function client(scope: Scope) {
     }
     return res.json();
   }
+  function runPlayground(data: PlaygroundRequest) {
+    return request<{ cells: PlaygroundCell[] }>(
+      "/playground/run",
+      "POST",
+      data,
+    );
+  }
   function asset(id: string) {
-    const path = "/" + segment(id);
+    const path = "/prompts/" + segment(id);
     const draftPath = (key: string) => path + "/drafts/" + segment(key);
     const aliasPath = (name: Environment) => path + "/aliases/" + name;
     return {
       get: () => request<Asset>(path),
-      update: (data: Partial<Metadata> & { prodRequireEval?: false }) =>
-        request<Asset>(path, "PATCH", data),
+      update: (data: Partial<Metadata>) => request<Asset>(path, "PATCH", data),
       archive: () => request<Asset>(path + "/archive", "POST"),
       dependents: () => request<Dependents>(path + "/dependents"),
       drafts: (cursor?: string) =>
@@ -135,6 +145,19 @@ export function client(scope: Scope) {
         ),
       resolvePost: (s: Selector) =>
         request<Version>(path + "/resolve", "POST", s),
+      runPlayground,
+      runGoldenEval: (number: number, data: GoldenEvalRequest) =>
+        request<EvalRun>(
+          path + "/versions/" + number + "/evals/golden",
+          "POST",
+          data,
+        ),
+      listVersionEvals: (number: number, cursor?: string) =>
+        request<Page<EvalRun>>(
+          path + "/versions/" + number + "/evals" + query({ cursor }),
+        ),
+      getEvalRun: (id: string) =>
+        request<EvalRun>(path + "/evals/" + segment(id)),
       aliases: () => request<{ items: Alias[] }>(path + "/aliases"),
       compatibility: (name: Environment, targetVersion: number) =>
         request<Compatibility>(aliasPath(name) + "/compatibility", "POST", {
@@ -154,8 +177,10 @@ export function client(scope: Scope) {
   }
   return {
     asset,
-    list: (filters: Filters) => request<Page<Asset>>(query(filters)),
-    create: (data: NewAsset) => request<Asset>("", "POST", data),
+    runPlayground,
+    list: (filters: Filters) =>
+      request<Page<Asset>>("/prompts" + query(filters)),
+    create: (data: NewAsset) => request<Asset>("/prompts", "POST", data),
   };
 }
 export type Client = ReturnType<typeof client>;

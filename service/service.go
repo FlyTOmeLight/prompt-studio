@@ -19,6 +19,8 @@ import (
 
 // ArtifactConfig and Artifact configure and share the upstream client.
 type (
+	LLMConfig = client.LLMConfig
+
 	ArtifactConfig = client.ArtifactConfig
 
 	Artifact = client.Artifact
@@ -29,6 +31,7 @@ func NewArtifact(cfg ArtifactConfig) (*Artifact, error) { return client.NewArtif
 
 // Options configures Prompt Studio when composing it into a server-go host.
 type Options struct {
+	LLM               LLMConfig
 	AutoMigrate       bool             // AutoMigrate creates the Prompt Studio tables before registering the service.
 	Tenant            *tenantv1.Client // Tenant is an optional borrowed Forge Tenant client.
 	Artifact          *Artifact        // Artifact is an optional borrowed Artifact Store client.
@@ -53,6 +56,10 @@ func New(ctx context.Context, database *db.DB, options Options) (_ *Service, err
 	}
 	if options.ReconcileInterval < 0 {
 		return nil, errors.New("ReconcileInterval must be non-negative")
+	}
+	llm, err := client.NewLLM(options.LLM)
+	if err != nil {
+		return nil, err
 	}
 	closeTenant, closeArtifact := noClose, noClose
 	closePeers := sync.OnceValue(func() error { return errors.Join(closeArtifact(), closeTenant()) })
@@ -79,7 +86,7 @@ func New(ctx context.Context, database *db.DB, options Options) (_ *Service, err
 			return nil, err
 		}
 	}
-	application := prompt.NewService(database, tenant, artifact)
+	application := prompt.NewService(database, tenant, artifact, llm)
 	tasks, err := application.NewReconcileManager(options.ReconcileInterval)
 	if err != nil {
 		return nil, err

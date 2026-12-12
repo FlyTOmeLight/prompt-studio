@@ -35,7 +35,7 @@ type ClientConfig struct {
 	Endpoint      string        // Endpoint is the absolute HTTP(S) service URL.
 	Token         string        // Token is a bearer credential, exclusive with APIKey.
 	APIKey        string        // APIKey is a service or user key sent as a bearer credential.
-	Timeout       time.Duration // Timeout bounds the shared request and defaults to 30 seconds.
+	Timeout       time.Duration // Timeout defaults to 30 seconds for reads and one hour for inference.
 	CacheTTL      time.Duration // CacheTTL defaults to 60 seconds and allows stale reads while refreshing.
 	CacheCapacity int           // CacheCapacity bounds each cache and defaults to 256.
 	HTTPClient    *http.Client  // HTTPClient supplies borrowed HTTP transport settings.
@@ -60,17 +60,18 @@ func (e *unavailableError) Unwrap() error { return e.error }
 
 // Client resolves immutable Prompt Studio versions and is safe for concurrent use.
 type Client struct {
-	http         requestClient
-	credential   string
-	timeout, ttl time.Duration
-	lifetime     context.Context
-	cancel       context.CancelFunc
-	mu           sync.Mutex
-	calls        sync.WaitGroup
-	flights      singleflight.Group
-	aliases      *lru.Cache[ResolveRequest, snapshot]
-	refreshing   map[ResolveRequest]struct{}
-	versions     *lru.Cache[ResolveRequest, []byte]
+	http             requestClient
+	credential       string
+	timeout, ttl     time.Duration
+	inferenceTimeout time.Duration
+	lifetime         context.Context
+	cancel           context.CancelFunc
+	mu               sync.Mutex
+	calls            sync.WaitGroup
+	flights          singleflight.Group
+	aliases          *lru.Cache[ResolveRequest, snapshot]
+	refreshing       map[ResolveRequest]struct{}
+	versions         *lru.Cache[ResolveRequest, []byte]
 }
 
 // NewClient validates config and creates a Prompt Studio client.
@@ -90,8 +91,14 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	}
 	capSize := cmp.Or(cfg.CacheCapacity, 256)
 	c := &Client{
-		credential: cred, timeout: cmp.Or(cfg.Timeout, 30*time.Second),
-		ttl: cmp.Or(cfg.CacheTTL, time.Minute), refreshing: make(map[ResolveRequest]struct{}),
+		inferenceTimeout: cmp.Or(
+			cfg.Timeout,
+			time.Hour,
+		),
+		credential: cred,
+		timeout:    cmp.Or(cfg.Timeout, 30*time.Second),
+		ttl:        cmp.Or(cfg.CacheTTL, time.Minute),
+		refreshing: make(map[ResolveRequest]struct{}),
 	}
 	c.aliases, _ = lru.New[ResolveRequest, snapshot](capSize)
 	c.versions, _ = lru.New[ResolveRequest, []byte](capSize)

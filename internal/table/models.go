@@ -85,8 +85,13 @@ func DependenciesBySnippet(db *gorm.DB, tenantID string, snippetAssetID uuid.UUI
 	return db.Model(&PromptDependency{}).Where(where, tenantID, snippetAssetID)
 }
 
+const PromptEvalRequestIndex = "CREATE UNIQUE INDEX IF NOT EXISTS uk_prompt_eval_request ON prompt_eval_runs (tenant_id, project_id, request_key) WHERE request_key IS NOT NULL"
+
 // PromptEvalRun stores evaluation outcomes for a published prompt version.
 type PromptEvalRun struct {
+	LeaseUntil         *time.Time      `gorm:"type:timestamptz;index:idx_prompt_eval_running,where:status = 'running'"`
+	RequestKey         *string         `gorm:"type:varchar(64)"`
+	RequestFingerprint string          `gorm:"type:text;not null;default:''"`
 	ID                 uuid.UUID       `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`                   // ID identifies the record.
 	TenantID           string          `gorm:"type:text;not null;index:idx_prompt_eval_runs_version,priority:1"` // TenantID is the Forge tenant ID.
 	ProjectID          string          `gorm:"type:text;not null;index:idx_prompt_eval_runs_version,priority:2"` // ProjectID is the Forge project ID.

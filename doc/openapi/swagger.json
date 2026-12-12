@@ -14,6 +14,106 @@
     },
     "basePath": "/",
     "paths": {
+        "/v1/playground/run": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Missing LLM configuration or complete inference outage returns 503 LLMUnavailable. Partial errors are included in the response.",
+                "tags": [
+                    "evaluations"
+                ],
+                "summary": "Compare rendered prompts across models",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional project scope",
+                        "name": "x-forge-project-id",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.PlaygroundRunRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.PlaygroundRunResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/prompts": {
             "get": {
                 "security": [
@@ -646,6 +746,7 @@
                         "BearerAuth": []
                     }
                 ],
+                "description": "When prodRequireEval is enabled, production requires a passed run for the target version. Missing or invalid evidence returns 409 EvalGateFailed unless a manager forces promotion with a reason.",
                 "tags": [
                     "prompts"
                 ],
@@ -1837,6 +1938,110 @@
                 }
             }
         },
+        "/v1/prompts/{id}/evals/{evalID}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "evaluations"
+                ],
+                "summary": "Read evaluation and case results",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional project scope",
+                        "name": "x-forge-project-id",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Evaluation run ID",
+                        "name": "evalID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.EvalRunResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/prompts/{id}/render": {
             "post": {
                 "security": [
@@ -2449,6 +2654,250 @@
                     }
                 }
             }
+        },
+        "/v1/prompts/{id}/versions/{number}/evals": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "evaluations"
+                ],
+                "summary": "List evaluations for a published version",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional project scope",
+                        "name": "x-forge-project-id",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "minimum": 1,
+                        "type": "integer",
+                        "description": "Version number",
+                        "name": "number",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Page size",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor from a previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ListVersionEvalsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/prompts/{id}/versions/{number}/evals/golden": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Missing LLM configuration or complete inference outage returns 503 LLMUnavailable. Partial errors are included in the response.",
+                "tags": [
+                    "evaluations"
+                ],
+                "summary": "Evaluate a published prompt against a golden set",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant scope selection",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional project scope",
+                        "name": "x-forge-project-id",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "minimum": 1,
+                        "type": "integer",
+                        "description": "Version number",
+                        "name": "number",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Request body",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.GoldenEvalRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.EvalRunResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.ValidationErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -2915,6 +3364,10 @@
                     "description": "ProdRequireAdmin requires manage access for production releases.",
                     "type": "boolean"
                 },
+                "prodRequireEval": {
+                    "description": "Requires manage access when supplied.",
+                    "type": "boolean"
+                },
                 "promptType": {
                     "description": "PromptType is text or chat for prompts and omitted for snippets.",
                     "type": "string",
@@ -3065,6 +3518,203 @@
                 }
             }
         },
+        "promptv1.EvalCaseResult": {
+            "type": "object",
+            "properties": {
+                "baselineError": {
+                    "type": "string"
+                },
+                "baselinePassed": {
+                    "type": "boolean"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "grader": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "output": {
+                    "type": "string"
+                },
+                "passed": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "promptv1.EvalRunResponse": {
+            "type": "object",
+            "properties": {
+                "assetID": {
+                    "type": "string"
+                },
+                "baselineVersionURI": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "createdBy": {
+                    "type": "string"
+                },
+                "datasetURI": {
+                    "type": "string"
+                },
+                "finishedAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "summary": {
+                    "$ref": "#/definitions/promptv1.EvalSummary"
+                },
+                "versionNumber": {
+                    "type": "integer"
+                },
+                "versionURI": {
+                    "type": "string"
+                }
+            }
+        },
+        "promptv1.EvalSummary": {
+            "type": "object",
+            "properties": {
+                "baselinePassRate": {
+                    "type": "number"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "errorCount": {
+                    "type": "integer"
+                },
+                "failedCount": {
+                    "type": "integer"
+                },
+                "llmCalls": {
+                    "description": "Includes target and baseline requests.",
+                    "type": "integer"
+                },
+                "llmSuccesses": {
+                    "description": "Successful responses, regardless of grade.",
+                    "type": "integer"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "passRate": {
+                    "type": "number"
+                },
+                "passRateDelta": {
+                    "type": "number"
+                },
+                "passThreshold": {
+                    "type": "number"
+                },
+                "passedCount": {
+                    "type": "integer"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.EvalCaseResult"
+                    }
+                }
+            }
+        },
+        "promptv1.GoldenEvalCase": {
+            "type": "object",
+            "required": [
+                "grader",
+                "id"
+            ],
+            "properties": {
+                "caseInsensitive": {
+                    "type": "boolean"
+                },
+                "expected": {
+                    "type": "string"
+                },
+                "expectedSchema": {
+                    "type": "object"
+                },
+                "grader": {
+                    "type": "string",
+                    "enum": [
+                        "exact_match",
+                        "contains",
+                        "regex",
+                        "json_schema",
+                        "non_empty"
+                    ]
+                },
+                "id": {
+                    "type": "string"
+                },
+                "placeholders": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/definitions/promptspec.RenderedMessage"
+                        }
+                    }
+                },
+                "userInput": {
+                    "type": "string"
+                },
+                "variables": {
+                    "type": "object",
+                    "additionalProperties": {}
+                }
+            }
+        },
+        "promptv1.GoldenEvalRequest": {
+            "type": "object",
+            "properties": {
+                "baselineVersion": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "cases": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                        "$ref": "#/definitions/promptv1.GoldenEvalCase"
+                    }
+                },
+                "datasetURI": {
+                    "type": "string"
+                },
+                "maxTokens": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "model": {
+                    "type": "string"
+                },
+                "passThreshold": {
+                    "description": "Defaults to 1.",
+                    "type": "number",
+                    "maximum": 1,
+                    "minimum": 0
+                },
+                "temperature": {
+                    "type": "number",
+                    "maximum": 2,
+                    "minimum": 0
+                }
+            }
+        },
         "promptv1.ListAliasesResponse": {
             "type": "object",
             "properties": {
@@ -3124,6 +3774,20 @@
                 }
             }
         },
+        "promptv1.ListVersionEvalsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.EvalRunResponse"
+                    }
+                },
+                "nextCursor": {
+                    "type": "string"
+                }
+            }
+        },
         "promptv1.ListVersionsResponse": {
             "type": "object",
             "properties": {
@@ -3137,6 +3801,164 @@
                 "nextCursor": {
                     "description": "NextCursor continues the list when there are more records.",
                     "type": "string"
+                }
+            }
+        },
+        "promptv1.PlaygroundCell": {
+            "type": "object",
+            "properties": {
+                "completionTokens": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "finishReason": {
+                    "type": "string"
+                },
+                "latencyMs": {
+                    "type": "integer"
+                },
+                "manifest": {
+                    "$ref": "#/definitions/promptspec.RenderManifest"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "output": {
+                    "type": "string"
+                },
+                "promptTokens": {
+                    "type": "integer"
+                },
+                "renderedMessages": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptspec.RenderedMessage"
+                    }
+                },
+                "renderedText": {
+                    "type": "string"
+                },
+                "targetIndex": {
+                    "type": "integer"
+                },
+                "targetLabel": {
+                    "type": "string"
+                },
+                "totalTokens": {
+                    "type": "integer"
+                }
+            }
+        },
+        "promptv1.PlaygroundModelSpec": {
+            "type": "object",
+            "required": [
+                "model"
+            ],
+            "properties": {
+                "maxTokens": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "model": {
+                    "type": "string"
+                },
+                "temperature": {
+                    "type": "number",
+                    "maximum": 2,
+                    "minimum": 0
+                },
+                "topP": {
+                    "type": "number",
+                    "maximum": 1,
+                    "minimum": 0
+                }
+            }
+        },
+        "promptv1.PlaygroundRunRequest": {
+            "type": "object",
+            "required": [
+                "targets"
+            ],
+            "properties": {
+                "models": {
+                    "type": "array",
+                    "maxItems": 4,
+                    "items": {
+                        "$ref": "#/definitions/promptv1.PlaygroundModelSpec"
+                    }
+                },
+                "placeholders": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/definitions/promptspec.RenderedMessage"
+                        }
+                    }
+                },
+                "targets": {
+                    "type": "array",
+                    "maxItems": 4,
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/promptv1.PlaygroundTarget"
+                    }
+                },
+                "userInput": {
+                    "type": "string"
+                },
+                "variables": {
+                    "type": "object",
+                    "additionalProperties": {}
+                }
+            }
+        },
+        "promptv1.PlaygroundRunResponse": {
+            "type": "object",
+            "properties": {
+                "cells": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.PlaygroundCell"
+                    }
+                }
+            }
+        },
+        "promptv1.PlaygroundTarget": {
+            "type": "object",
+            "properties": {
+                "alias": {
+                    "type": "string",
+                    "enum": [
+                        "staging",
+                        "preview",
+                        "production"
+                    ]
+                },
+                "assetID": {
+                    "type": "string"
+                },
+                "draftID": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "promptSource": {
+                    "$ref": "#/definitions/promptspec.PromptSourcePayload"
+                },
+                "promptType": {
+                    "description": "PromptType is text or chat for prompt assets.",
+                    "type": "string",
+                    "enum": [
+                        "text",
+                        "chat"
+                    ]
+                },
+                "versionNumber": {
+                    "type": "integer"
                 }
             }
         },
@@ -3270,6 +4092,10 @@
                     "description": "CreatedAt records when the record was created.",
                     "type": "string"
                 },
+                "evalRunId": {
+                    "description": "Evaluation used for production promotion.",
+                    "type": "string"
+                },
                 "force": {
                     "description": "Force records a request to bypass the production compatibility check.",
                     "type": "boolean"
@@ -3340,6 +4166,10 @@
                 "targetVersion"
             ],
             "properties": {
+                "evalRunId": {
+                    "description": "Select a passed run instead of the latest passing evaluation.",
+                    "type": "string"
+                },
                 "force": {
                     "description": "Force bypasses the production compatibility check. When true, Reason is required.",
                     "type": "boolean"
@@ -3505,7 +4335,7 @@
                     "type": "boolean"
                 },
                 "prodRequireEval": {
-                    "description": "ProdRequireEval can be disabled. Enabling it is unavailable in M1.",
+                    "description": "ProdRequireEval requires passing evaluation evidence for production promotion.",
                     "type": "boolean"
                 }
             }

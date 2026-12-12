@@ -12,6 +12,7 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; done: [asset: Asset] }>();
 const name = ref(props.asset?.name || ""),
   description = ref(props.asset?.description || ""),
+  requireEval = ref(props.asset?.prodRequireEval ?? false),
   admin = ref(props.asset?.prodRequireAdmin ?? false);
 const labels = ref(JSON.stringify(props.asset?.labels ?? {}, null, 2));
 const promptType = ref<PromptType>("text");
@@ -37,16 +38,29 @@ async function save() {
       name: name.value,
       description: description.value,
       labels: obj,
-      prodRequireAdmin: admin.value,
+      ...(props.kind === "prompt" &&
+      requireEval.value !== (asset?.prodRequireEval ?? false)
+        ? { prodRequireEval: requireEval.value }
+        : {}),
     };
     emit(
       "done",
       asset
-        ? await api.asset(asset.id).update(data)
+        ? await api.asset(asset.id).update({
+            ...data,
+            ...(admin.value !== asset.prodRequireAdmin
+              ? { prodRequireAdmin: admin.value }
+              : {}),
+          })
         : await api.create(
             props.kind === "prompt"
-              ? { ...data, kind: "prompt", promptType: promptType.value }
-              : { ...data, kind: "snippet" },
+              ? {
+                  ...data,
+                  prodRequireAdmin: admin.value,
+                  kind: "prompt",
+                  promptType: promptType.value,
+                }
+              : { ...data, prodRequireAdmin: admin.value, kind: "snippet" },
           ),
     );
   } catch (e) {
@@ -106,6 +120,12 @@ async function save() {
       </label>
       <label v-if="kind === 'prompt'" class="check"
         ><input type="checkbox" v-model="admin" />生产发布需要管理权限</label
+      >
+      <label v-if="kind === 'prompt'" class="check"
+        ><input
+          type="checkbox"
+          v-model="requireEval"
+        />生产提升需要通过评测</label
       >
     </template></Modal
   >

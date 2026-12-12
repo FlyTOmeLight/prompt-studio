@@ -267,7 +267,7 @@ func TestPromptStudio(t *testing.T) {
 	eq(e == nil, e)
 	t.Cleanup(func() { _ = art.Close() })
 	core.SetMode(core.TestMode)
-	rt, svc := core.NewEngine(), NewService(d, ten, art)
+	rt, svc := core.NewEngine(), NewService(d, ten, art, nil)
 	rt.Use(servermiddleware.RequestID())
 	NewController(svc).RegisterRoutes(rt.Group(""))
 
@@ -314,9 +314,9 @@ func TestPromptStudio(t *testing.T) {
 		return rd[v1.PublishVersionResponse](t, fn("POST", p+"/versions", b, k), 201).Version
 	}
 
-	// 0. All 23 routes enforce auth before business logic
+	// 0. All 27 routes enforce auth before business logic
 	routes := rt.Routes()
-	eq(len(routes) == 23, len(routes))
+	eq(len(routes) == 27, len(routes))
 	hdrs := [3]string{constants.HeaderAuthorization, constants.HeaderTenantID, constants.HeaderProjectID}
 	for _, route := range routes {
 		ep := strings.NewReplacer(":id", "1", ":draftID", "1", ":number", "1", ":alias", "production", ":auditID", "1").
@@ -348,7 +348,7 @@ func TestPromptStudio(t *testing.T) {
 	}
 	bad(w("POST", base, dup, "dup"), 409, v1.CodeResourceAlreadyExists)
 	bad(w("PATCH", p, data{"prodRequireAdmin": true}), 403, v1.CodeForbiddenManageRequired)
-	bad(w("PATCH", p, data{"prodRequireEval": true}), 400, v1.CodeFeatureNotEnabled)
+	bad(w("PATCH", p, data{"prodRequireEval": true}), 403, v1.CodeForbiddenManageRequired)
 	pt := data{"name": "Support.Current", "prodRequireAdmin": true, "labels": data{"team": "s"}}
 	up := rd[v1.AssetResponse](t, adm("PATCH", p, pt), 200)
 	eq(up.Name == "Support.Current" && up.Labels["team"] == "s" && up.ProdRequireAdmin)
@@ -610,4 +610,395 @@ func TestPromptStudio(t *testing.T) {
 	bad(w("POST", recP+"/aliases/staging/promote", v1b, "ra"), 409, v1.CodeArtifactArchived)
 	eq(latest("staging").Status == v1.ReleaseStatusFailed)
 	eq(rd[v1.AssetResponse](t, w("GET", recP, nil), 200).ArchivedAt != nil)
+
+	peer(0, "", "", "", 0)
+	gate := data{"name": "Gated", "kind": "prompt", "promptType": "text", "prodRequireEval": true}
+	bad(w("POST", base, gate, "create-gated"), 403, v1.CodeForbiddenManageRequired)
+	_, snippetPath := mk(adm, "plain-snippet", "PlainSnippet", "snippet")
+	rd[v1.AssetResponse](t, adm("PATCH", snippetPath, data{"description": "unchanged gate"}), 200)
+	for _, flag := range []bool{true, false} {
+		bad(
+			adm(
+				"POST",
+				base,
+				data{"name": "NoGate", "kind": "snippet", "prodRequireEval": flag},
+				"snippet-gate-"+strconv.FormatBool(flag),
+			),
+			400,
+			v1.CodeInvalidParameter,
+		)
+		bad(adm("PATCH", snippetPath, data{"prodRequireEval": flag}), 400, v1.CodeInvalidParameter)
+	}
+	gated := rd[v1.AssetResponse](t, adm("POST", base, gate, "create-gated"), 201)
+	eq(gated.ProdRequireEval)
+	gp := base + "/" + gated.ID.String()
+	pub(w, gp, "old", data{"promptSource": src("Old", "")})
+	pub(w, gp, "new", data{"promptSource": src("New", "")})
+	promote := gp + "/aliases/production/promote"
+	bad(w("POST", promote, v2b, "gate"), 409, v1.CodeEvalGateFailed)
+	forced := data{"targetVersion": 1, "force": true, "reason": "emergency"}
+	bad(w("POST", promote, forced, "force"), 403, v1.CodeForbiddenManageRequired)
+	bad(adm("POST", promote, data{"targetVersion": 1, "force": true}, "force"), 400, v1.CodeInvalidParameter)
+	bypass := rd[v1.ReleaseAudit](t, adm("POST", promote, forced, "force"), 200)
+	eq(bypass.EvalRunID == nil && bypass.Force)
+	rollback := gp + "/aliases/production/rollback"
+	rd[v1.ReleaseAudit](t, w("POST", gp+"/aliases/staging/promote", v2b, "stage-v2"), 200)
+	puts := aliasPut.Load()
+	bad(
+		w("POST", rollback, data{"targetVersion": 2, "reason": "not live"}, "never-live"),
+		409,
+		v1.CodeEvalGateFailed,
+	)
+	bad(
+		adm("POST", rollback, data{"targetVersion": 2, "reason": "override", "force": true}, "force-rollback"),
+		409,
+		v1.CodeEvalGateFailed,
+	)
+	eq(aliasPut.Load() == puts, "rollback bypassed production gate")
+	evals := gp + "/versions/2/evals"
+	golden := evals + "/golden"
+	const pg = "/v1/playground/run"
+	targets := []data{
+		{"assetID": gated.ID, "versionNumber": 2},
+		{
+			"promptType": "chat",
+			"promptSource": data{
+				"body":            data{"messages": []data{{"role": "user", "template": "Chat"}}},
+				"variablesSchema": data{"type": "object"},
+				"outputSchema":    data{"type": "object"},
+			},
+		},
+	}
+	bad(w("POST", pg, data{"targets": targets}), 503, v1.CodeLLMUnavailable)
+	bad(w("POST", golden, data{}, "disabled"), 503, v1.CodeLLMUnavailable)
+	var calls, structured atomic.Int32
+	leaseCalls := make(chan chan struct{}, 1)
+	started, finish := make(chan struct{}, 1), make(chan struct{})
+	endpoint := srv(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		in := dec[data](r)
+		if r.Header.Get("Authorization") != "Bearer stub" || r.URL.Path != "/v1/chat/completions" {
+			t.Error("unexpected LLM request")
+		}
+		if in["model"] == "slow" {
+			started <- struct{}{}
+			select {
+			case <-finish:
+			case <-time.After(5 * time.Second):
+				t.Error("timed out waiting for replay")
+			}
+		}
+		if in["model"] == "lease" {
+			resume := make(chan struct{})
+			leaseCalls <- resume
+			select {
+			case <-resume:
+			case <-time.After(5 * time.Second):
+				t.Error("lease test did not release request")
+			}
+		}
+		if in["model"] == "down" ||
+			in["model"] == "partial" && in["messages"].([]any)[0].(data)["content"] == "New" {
+			wrJ(w, 503, data{"error": "stub"})
+			return
+		}
+		first := in["messages"].([]any)[0].(data)["content"]
+		output := ` {"ok":"Yes"} `
+		if first == "Old" {
+			output = "no"
+		}
+		if first == "Chat" {
+			f := in["response_format"].(data)
+			if f["type"] == "json_schema" && f["json_schema"].(data)["strict"] == true {
+				structured.Add(1)
+			}
+		}
+		wrJ(
+			w,
+			200,
+			data{
+				"choices": []data{{"message": data{"content": output}, "finish_reason": "stop"}},
+				"usage":   data{"prompt_tokens": 4, "completion_tokens": 2, "total_tokens": 6},
+			},
+		)
+	})
+	svc.llm, e = client.NewLLM(
+		client.LLMConfig{
+			BaseURL:        endpoint + "/v1",
+			APIKey:         "stub",
+			DefaultModel:   "good",
+			AllowedModels:  []string{"good", "down", "slow", "partial", "lease"},
+			MaxConcurrency: 2,
+		},
+	)
+	eq(e == nil, e)
+	bad(
+		w("POST", pg, data{"targets": targets, "models": []data{{"model": "blocked"}}}),
+		400,
+		v1.CodeInvalidParameter,
+	)
+	bad(
+		w("POST", golden, data{"cases": []data{{"id": "bad", "grader": "regex", "expected": "["}}}, "invalid"),
+		400,
+		v1.CodeInvalidParameter,
+	)
+	eq(calls.Load() == 0)
+	matrix := rd[v1.PlaygroundRunResponse](
+		t,
+		w(
+			"POST",
+			pg,
+			data{
+				"targets":   targets,
+				"models":    []data{{"model": "good"}, {"model": "down"}},
+				"userInput": "ask",
+			},
+		),
+		200,
+	)
+	cells := matrix.Cells
+	eq(
+		len(cells) == 4 && cells[0].TotalTokens == 6 && cells[0].RenderedMessages[1].Content == "ask" && cells[1].Error == v1.CodeLLMUnavailable && cells[2].Output != "" &&
+			structured.Load() == 1,
+		cells,
+	)
+	cases := []data{
+		{"id": "exact", "grader": "exact_match", "caseInsensitive": true, "expected": `{"ok":"yes"}`},
+		{"id": "part", "grader": "contains", "caseInsensitive": true, "expected": "YES"},
+		{"id": "pattern", "grader": "regex", "expected": "Y.s"},
+		{
+			"id":             "schema",
+			"grader":         "json_schema",
+			"expectedSchema": data{"type": "object", "required": []string{"ok"}},
+		},
+		{"id": "any", "grader": "non_empty"},
+	}
+	req := data{"cases": cases, "baselineVersion": 1}
+	bad(w("POST", golden, req), 400, v1.CodeInvalidParameter)
+	run := rd[v1.EvalRunResponse](t, w("POST", golden, req, "key"), 200)
+	eq(
+		run.Status == "passed" && run.Summary.PassedCount == 5 && *run.Summary.BaselinePassRate == 0.2 &&
+			*run.Summary.PassRateDelta == 0.8,
+		run,
+	)
+	eq(
+		rd[v1.EvalRunResponse](t, w("POST", golden, req, "key"), 200).ID == run.ID && calls.Load() == 14,
+		calls.Load(),
+	)
+	bad(w("POST", golden, data{"cases": cases}, "key"), 409, v1.CodeIdempotentParameterMismatch)
+	bad(
+		w("POST", promote, data{"targetVersion": 1, "evalRunId": run.ID}, "wrong-version"),
+		409,
+		v1.CodeEvalGateFailed,
+	)
+	bad(w("POST", promote, data{"targetVersion": 2, "evalRunId": "invalid"}, "bad-id"), 409, v1.CodeEvalGateFailed)
+	audit := rd[v1.ReleaseAudit](t, w("POST", promote, v2b, "gate"), 200)
+	eq(audit.EvalRunID != nil && *audit.EvalRunID == run.ID)
+	audits := rd[v1.ListAuditsResponse](t, w("GET", gp+"/audits", nil), 200)
+	eq(*audits.Items[0].EvalRunID == run.ID)
+	restored := rd[v1.ReleaseAudit](
+		t,
+		w("POST", rollback, data{"targetVersion": 1, "reason": "restore"}, "real-rollback"),
+		200,
+	)
+	eq(
+		restored.Status == v1.ReleaseStatusSucceeded && restored.ToVersion == 1 && restored.EvalRunID == nil,
+		restored,
+	)
+	const uri = "artifact://tenant/projects/project/artifacts/eval-dataset/set/versions/v1"
+	mu.Lock()
+	as["set"] = av.ArtifactResponse{ID: "set", TenantID: "tenant", ProjectID: new("project"), Type: "eval-dataset"}
+	set := av.VersionResponse{
+		Payload: json.RawMessage(`{"cases":[{"id":"match","grader":"contains","expected":"Yes"}]}`),
+	}
+	set.ID, set.ArtifactID, set.State, set.VersionURI = "v1", "set", av.VersionReady, uri
+	vs["set"] = []av.VersionResponse{set}
+	mu.Unlock()
+	invalidBefore := calls.Load()
+	for i, grader := range []string{"contains", "regex"} {
+		payload := data{
+			"cases": []data{{"id": "valid", "grader": "non_empty"}, {"id": "missing", "grader": grader}},
+		}
+		bad(w("POST", golden, payload, "no-expected-"+grader), 400, v1.CodeInvalidParameter)
+		dataset := set
+		dataset.ID = "v" + strconv.Itoa(i+2)
+		dataset.VersionURI = strings.TrimSuffix(uri, "v1") + dataset.ID
+		dataset.Payload, _ = json.Marshal(payload)
+		mu.Lock()
+		vs["set"] = append(vs["set"], dataset)
+		mu.Unlock()
+		bad(
+			w("POST", golden, data{"datasetURI": dataset.VersionURI}, "no-expected-set-"+grader),
+			400,
+			v1.CodeInvalidParameter,
+		)
+	}
+	var reserved int64
+	eq(
+		d.Model(&table.PromptEvalRun{}).Where("asset_id = ?", gated.ID).Count(&reserved).Error == nil && reserved == 1 &&
+			calls.Load() == invalidBefore,
+		reserved,
+		calls.Load(),
+	)
+	bad(
+		w("POST", golden, data{"datasetURI": strings.Replace(uri, "/project/", "/other/", 1)}, "other"),
+		400,
+		v1.CodeInvalidParameter,
+	)
+	sdk, err := v1.NewClient(v1.ClientConfig{Endpoint: srv(rt.ServeHTTP), APIKey: "writer-key"})
+	eq(err == nil, err)
+	defer sdk.Close()
+	ctx := t.Context()
+	play, err := sdk.RunPlayground(
+		ctx,
+		v1.PlaygroundRunRequest{
+			TenantID:  "tenant",
+			ProjectID: "project",
+			Targets:   []v1.PlaygroundTarget{{AssetID: gated.ID.String(), VersionNumber: new(int64(2))}},
+		},
+	)
+	eq(err == nil && play.Cells[0].Output != "", err)
+	datasetRun, err := sdk.RunGoldenEval(
+		ctx,
+		v1.GoldenEvalRequest{
+			TenantID:       "tenant",
+			ProjectID:      "project",
+			AssetID:        gated.ID.String(),
+			VersionNumber:  2,
+			DatasetURI:     uri,
+			IdempotencyKey: "dataset",
+		},
+	)
+	eq(err == nil && datasetRun.Status == "passed", err, datasetRun)
+	path := v1.AssetPath{AssetID: gated.ID.String()}
+	listReq := v1.ListVersionEvalsRequest{
+		TenantID:    "tenant",
+		ProjectID:   "project",
+		VersionPath: v1.VersionPath{AssetPath: path, Number: "2"},
+		PageQuery:   v1.PageQuery{Limit: 1},
+	}
+	page, err := sdk.ListVersionEvals(ctx, listReq)
+	eq(
+		err == nil && len(page.Items) == 1 && page.Items[0].ID == datasetRun.ID && page.NextCursor != "" &&
+			len(page.Items[0].Summary.Results) == 0,
+		err,
+		page,
+	)
+	listReq.Cursor = page.NextCursor
+	page, err = sdk.ListVersionEvals(ctx, listReq)
+	eq(err == nil && len(page.Items) == 1 && page.Items[0].ID == run.ID, err, page)
+	detail, err := sdk.GetEvalRun(
+		ctx,
+		v1.GetEvalRunRequest{TenantID: "tenant", ProjectID: "project", AssetPath: path, EvalID: run.ID},
+	)
+	eq(err == nil && len(detail.Summary.Results) == 5, err, detail)
+	bad(w("POST", golden, data{"cases": cases, "model": "down"}, "down"), 503, v1.CodeLLMUnavailable)
+	failed := rd[v1.EvalRunResponse](
+		t,
+		w(
+			"POST",
+			golden,
+			data{"cases": []data{{"id": "fail", "grader": "exact_match", "expected": "no"}}},
+			"failed",
+		),
+		200,
+	)
+	eq(failed.Status == "failed")
+	bad(
+		w("POST", promote, data{"targetVersion": 2, "evalRunId": failed.ID}, "bad-status"),
+		409,
+		v1.CodeEvalGateFailed,
+	)
+	explicit := rd[v1.ReleaseAudit](
+		t,
+		w("POST", promote, data{"targetVersion": 2, "evalRunId": run.ID}, "explicit"),
+		200,
+	)
+	eq(*explicit.EvalRunID == run.ID)
+	invalidInput := data{"id": "no-render", "grader": "non_empty", "placeholders": data{"history": []data{}}}
+	noEvidence := rd[v1.EvalRunResponse](
+		t,
+		w("POST", golden, data{"cases": []data{invalidInput}, "passThreshold": 0}, "no-render"),
+		200,
+	)
+	eq(noEvidence.Status == v1.EvalStatusInsufficientEvidence && noEvidence.Summary.ErrorCount == 1, noEvidence)
+	bad(
+		w("POST", promote, data{"targetVersion": 2, "evalRunId": noEvidence.ID}, "no-render-release"),
+		409,
+		v1.CodeEvalGateFailed,
+	)
+	before := calls.Load()
+	duplicate := data{"model": "slow", "cases": []data{{"id": "single", "grader": "non_empty"}}}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- w("POST", golden, duplicate, "concurrent") }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing upstream call")
+	}
+	replay := w("POST", golden, duplicate, "concurrent")
+	close(finish)
+	completed := rd[v1.EvalRunResponse](t, <-done, 200)
+	pending := rd[v1.EvalRunResponse](t, replay, 200)
+	eq(
+		pending.ID == completed.ID && pending.Status == "running" && completed.Status == "passed" &&
+			calls.Load() == before+1,
+		pending,
+		completed,
+	)
+	bad(w("GET", p+"/evals/"+run.ID, nil), 404, v1.CodeResourceNotFound)
+
+	testEvalLeases(t, svc, d, w, golden, leaseCalls, &calls)
+	testInferenceLimits(t, w, gp, pg, targets[0], src, pub, &calls)
+	before = calls.Load()
+	for _, emptyFirst := range []bool{false, true} {
+		c := data{"id": "single", "grader": "non_empty"}
+		key := "normalized-" + strconv.FormatBool(emptyFirst)
+		var id string
+		for _, empty := range []bool{emptyFirst, !emptyFirst} {
+			if empty {
+				c["placeholders"] = data{}
+			} else {
+				delete(c, "placeholders")
+			}
+			got := rd[v1.EvalRunResponse](t, w("POST", golden, data{"cases": []data{c}}, key), 200)
+			eq(got.Status == "passed" && (id == "" || got.ID == id), got)
+			id = got.ID
+		}
+	}
+	eq(calls.Load() == before+2)
+	before = calls.Load()
+	withEmptySchema := data{"cases": []data{{"id": "s", "grader": "json_schema", "expectedSchema": data{}}}}
+	omittedSchema := data{"cases": []data{{"id": "s", "grader": "json_schema"}}}
+	schemaRun := rd[v1.EvalRunResponse](t, w("POST", golden, withEmptySchema, "empty-schema-fp"), 200)
+	eq(schemaRun.Status == "passed" && calls.Load() == before+1, schemaRun)
+	bad(w("POST", golden, omittedSchema, "empty-schema-fp"), 409, v1.CodeIdempotentParameterMismatch)
+	eq(rd[v1.EvalRunResponse](t, w("POST", golden, withEmptySchema, "empty-schema-fp"), 200).ID == schemaRun.ID)
+	bad(w("POST", golden, omittedSchema, "empty-schema-fp-new"), 400, v1.CodeInvalidParameter)
+	eq(calls.Load() == before+1, calls.Load())
+	before = calls.Load()
+	partial := data{
+		"model":           "partial",
+		"baselineVersion": 1,
+		"cases":           []data{{"id": "partial", "grader": "non_empty"}},
+	}
+	var partialID string
+	for range 2 {
+		got := rd[v1.EvalRunResponse](t, w("POST", golden, partial, "partial"), 200)
+		sum := got.Summary
+		eq(
+			got.ID != "" && (partialID == "" || partialID == got.ID) && got.Status == "error" && sum.LLMCalls == 2 && sum.LLMSuccesses == 1 &&
+				sum.Results[0].Error == v1.CodeLLMUnavailable && *sum.Results[0].BaselinePassed &&
+				*sum.BaselinePassRate == 1,
+			got,
+		)
+		partialID = got.ID
+	}
+	partial["model"] = "down"
+	for range 2 {
+		bad(w("POST", golden, partial, "total-outage"), 503, v1.CodeLLMUnavailable)
+	}
+	eq(calls.Load() == before+4, calls.Load())
+	bad(w("PATCH", gp, data{"prodRequireEval": false}), 403, v1.CodeForbiddenManageRequired)
+	eq(!rd[v1.AssetResponse](t, adm("PATCH", gp, data{"prodRequireEval": false}), 200).ProdRequireEval)
 }

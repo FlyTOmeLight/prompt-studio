@@ -35,7 +35,7 @@ func Build(ctx context.Context, runtime *app.Runtime, cfg *Config) error {
 	}
 
 	service, err := New(ctx, database.DB, Options{
-		AutoMigrate: cfg.DB.AutoMigrate, TenantConfig: cfg.ForgeTenant,
+		LLM: cfg.LLM, AutoMigrate: cfg.DB.AutoMigrate, TenantConfig: cfg.ForgeTenant,
 		ArtifactConfig: cfg.Artifact, ReconcileInterval: cfg.ReleaseReconcileInterval,
 	})
 	if err != nil {

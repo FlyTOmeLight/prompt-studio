@@ -3,6 +3,8 @@ import { ref, computed, watch } from "vue";
 import { client, describe, type Scope } from "../api/client";
 import type { Asset, Kind, PromptType } from "../types/prompt";
 import AssetModal from "../components/AssetModal.vue";
+import Playground from "./Playground.vue";
+import Evaluations from "./Evaluations.vue";
 import Studio from "./Studio.vue";
 import Versions from "./Versions.vue";
 import Releases from "./Releases.vue";
@@ -24,7 +26,9 @@ const tab = ref("草稿"),
 const tabs = computed(() => [
   "草稿",
   "版本与对比",
-  kind.value === "prompt" ? "发布与审计" : "引用关系",
+  ...(kind.value === "prompt"
+    ? ["Playground", "评测", "发布与审计"]
+    : ["引用关系"]),
 ]);
 const apiAsset = computed(() =>
   active.value ? api.asset(active.value.id) : undefined,
@@ -230,6 +234,12 @@ async function refresh() {
           @published="refresh"
         />
         <Versions v-else-if="tab === '版本与对比'" :api="apiAsset" />
+        <Playground
+          v-else-if="tab === 'Playground'"
+          :api="apiAsset"
+          :asset="active"
+        />
+        <Evaluations v-else-if="tab === '评测'" :api="apiAsset" />
         <Releases
           v-else-if="kind === 'prompt'"
           :api="apiAsset"

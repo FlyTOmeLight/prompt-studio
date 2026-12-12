@@ -200,3 +200,30 @@ func TestPromptSpec(t *testing.T) {
 	wantCode(err, SecretDetected)
 	eq(pv, PromptVersionPayload{}, nil)
 }
+
+func TestRenderBounded(t *testing.T) {
+	p := PromptVersionPayload{
+		PromptSourcePayload: PromptSourcePayload{
+			SchemaVersion: PromptSchemaVersion, TemplateSyntax: TemplateSyntax, PromptType: TypeChat,
+			VariablesSchema: map[string]any{"type": "object"},
+		},
+		CompiledMessages: []ChatMessageTemplate{
+			{Role: RoleUser, Template: "{{x}}"},
+			{Role: RolePlaceholder, Name: "history"},
+			{Role: RoleAssistant, Template: "{{x}}!"},
+		},
+	}
+	values := map[string]any{"x": []string{"a", "你"}}
+	slots := map[string][]RenderedMessage{"history": {{Role: RoleUser, Content: "past"}}}
+	size := len("usera\n你userpastassistanta\n你!")
+	got, _, err := RenderBounded(p, nil, values, slots, size)
+	if err != nil || len(got) != 3 || got[2].Content != "a\n你!" {
+		t.Fatal(got, err)
+	}
+	for _, limit := range []int{size - 1, len("usera\n你userpas"), len("usera\n")} {
+		out, _, err := RenderBounded(p, nil, values, slots, limit)
+		if e, ok := errors.AsType[*Error](err); !ok || e.Code != PayloadTooLarge || out != nil {
+			t.Fatal(limit, out, err)
+		}
+	}
+}

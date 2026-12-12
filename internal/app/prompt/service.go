@@ -46,11 +46,12 @@ type Service struct {
 	db       *gorm.DB
 	tenant   *tenantv1.Client
 	artifact *client.Artifact
+	llm      *client.LLMClient
 }
 
 // NewService builds the prompt operations with their database and peer clients.
-func NewService(db *gorm.DB, tenant *tenantv1.Client, artifact *client.Artifact) *Service {
-	return &Service{db: db, tenant: tenant, artifact: artifact}
+func NewService(db *gorm.DB, tenant *tenantv1.Client, artifact *client.Artifact, llm *client.LLMClient) *Service {
+	return &Service{db: db, tenant: tenant, artifact: artifact, llm: llm}
 }
 
 type request struct {
@@ -351,6 +352,15 @@ func (s *Service) createAsset(r *request, in pv1.CreateAssetRequest) (*pv1.Asset
 	default:
 		return nil, invalid("kind must be prompt or snippet")
 	}
+	requireEval := in.ProdRequireEval != nil && *in.ProdRequireEval
+	if in.ProdRequireEval != nil && in.Kind == pv1.AssetKindSnippet {
+		return nil, invalid("Snippets cannot specify prodRequireEval")
+	}
+	if in.ProdRequireAdmin || in.ProdRequireEval != nil {
+		if err := s.requireManage(r); err != nil {
+			return nil, err
+		}
+	}
 	if in.Labels == nil {
 		in.Labels = map[string]string{}
 	}
@@ -371,7 +381,7 @@ func (s *Service) createAsset(r *request, in pv1.CreateAssetRequest) (*pv1.Asset
 	row := table.PromptAsset{
 		ID: id, TenantID: r.identity.TenantID, ProjectID: projectPtr(r.identity.ProjectID),
 		Kind: in.Kind, PromptType: ptype, Name: in.Name, Description: in.Description,
-		ProdRequireAdmin: in.ProdRequireAdmin, LabelsJSON: in.Labels,
+		ProdRequireEval: requireEval, ProdRequireAdmin: in.ProdRequireAdmin, LabelsJSON: in.Labels,
 	}
 	db := s.db.WithContext(r.ctx)
 	if ex, err := existingCreate(db, &row); err != nil {
@@ -505,11 +515,11 @@ func (s *Service) getAsset(r *request) (*pv1.AssetResponse, error) {
 
 func (s *Service) updateAsset(r *request, in pv1.UpdateAssetRequest) (*pv1.AssetResponse, error) {
 	switch {
-	case in.ProdRequireEval != nil && *in.ProdRequireEval:
-		return nil, failure(400, pv1.CodeFeatureNotEnabled, "prodRequireEval unavailable in M1")
+	case in.ProdRequireEval != nil && r.asset.Kind == pv1.AssetKindSnippet:
+		return nil, invalid("Snippets cannot specify prodRequireEval")
 	case in.Name != nil && !assetName.MatchString(*in.Name):
 		return nil, invalid("Invalid asset name")
-	case in.ProdRequireAdmin != nil:
+	case in.ProdRequireAdmin != nil || in.ProdRequireEval != nil:
 		if err := s.requireManage(r); err != nil {
 			return nil, err
 		}
@@ -528,7 +538,8 @@ func (s *Service) updateAsset(r *request, in pv1.UpdateAssetRequest) (*pv1.Asset
 	if in.ProdRequireAdmin != nil {
 		u.ProdRequireAdmin, fields = *in.ProdRequireAdmin, append(fields, "ProdRequireAdmin")
 	}
-	if in.ProdRequireEval != nil && r.asset.ProdRequireEval {
+	if in.ProdRequireEval != nil {
+		u.ProdRequireEval = *in.ProdRequireEval
 		fields = append(fields, "ProdRequireEval")
 	}
 	if len(fields) == 0 {
@@ -761,8 +772,13 @@ func (m auditReplay) fields(st pv1.ReleaseStatus, rev *int64) map[string]any {
 }
 
 func auditView(a *table.PromptReleaseAudit) pv1.ReleaseAudit {
+	var evalID *string
+	if a.EvalRunID != nil {
+		evalID = new(a.EvalRunID.String())
+	}
 	return pv1.ReleaseAudit{
-		ID: a.ID, TenantID: a.TenantID, ProjectID: a.ProjectID, AssetID: a.AssetID,
+		EvalRunID: evalID,
+		ID:        a.ID, TenantID: a.TenantID, ProjectID: a.ProjectID, AssetID: a.AssetID,
 		Alias: a.Alias, Action: a.Action, Status: a.Status, LeaseUntil: a.LeaseUntil,
 		FromVersion: a.FromVersion, FromAliasRevision: a.FromAliasRevision,
 		ToVersion: a.ToVersion, ToAliasRevision: a.ToAliasRevision, Force: a.Force, Reason: a.Reason,
@@ -817,7 +833,12 @@ func (s *Service) promote(r *request, p pv1.AliasPath, in pv1.ReleaseRequest) (*
 }
 
 func (s *Service) rollback(r *request, p pv1.AliasPath, in pv1.RollbackRequest) (*pv1.ReleaseAudit, error) {
-	return s.release(r, p.Alias, pv1.ReleaseActionRollback, pv1.ReleaseRequest(in))
+	return s.release(
+		r,
+		p.Alias,
+		pv1.ReleaseActionRollback,
+		pv1.ReleaseRequest{TargetVersion: in.TargetVersion, Force: in.Force, Reason: in.Reason},
+	)
 }
 
 func (s *Service) release(r *request, name pv1.ReleaseAlias, act pv1.ReleaseAction, in pv1.ReleaseRequest) (
@@ -893,6 +914,27 @@ func (s *Service) release(r *request, name pv1.ReleaseAlias, act pv1.ReleaseActi
 			return conflict(pv1.CodeArtifactArchived, "Asset is archived")
 		case !manageOK && prod && a.ProdRequireAdmin:
 			return permChanged
+		}
+		if prod && a.ProdRequireEval && act == pv1.ReleaseActionRollback {
+			var prior table.PromptReleaseAudit
+			err := tx.Select("id").
+				Where("tenant_id = ? AND project_id = ? AND asset_id = ?", row.TenantID, row.ProjectID, row.AssetID).
+				Where("alias = ? AND status = ? AND to_version = ?", name, pv1.ReleaseStatusSucceeded, row.ToVersion).
+				Take(&prior).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return conflict(
+					pv1.CodeEvalGateFailed,
+					"Version was never released to production. Use promote instead",
+				)
+			}
+			if err != nil {
+				return err
+			}
+		} else if prod && a.ProdRequireEval {
+			row.EvalRunID, err = passingEval(tx, r, in)
+			if err != nil {
+				return err
+			}
 		}
 		if err := tx.Raw("SELECT clock_timestamp()").Scan(&row.CreatedAt).Error; err != nil {
 			return err
@@ -1066,16 +1108,16 @@ func applied(row *table.PromptReleaseAudit, m auditReplay, a *av1.AliasResponse)
 		a.Revision-1 == row.FromAliasRevision && a.Target.ID == m.TargetID && a.Target.Sequence == row.ToVersion
 }
 
-// ReconcileExpired checks expired pending releases against Artifact Store.
+// ReconcileExpired expires abandoned evaluations and checks pending releases against Artifact Store.
 func (s *Service) ReconcileExpired(ctx context.Context) error {
+	errs := expireEvals(s.db.WithContext(ctx))
 	var rows []table.PromptReleaseAudit
 	db := s.db.WithContext(ctx).
 		Where("status = ? AND lease_until < NOW()", pv1.ReleaseStatusPending).
 		Session(&gorm.Session{})
 	if err := db.Order("lease_until ASC, id ASC").Limit(100).Find(&rows).Error; err != nil {
-		return err
+		return errors.Join(errs, err)
 	}
-	var errs error
 	for i := range rows {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -1560,6 +1602,14 @@ func (s *Service) resolveQuery(r *request, req pv1.ResolveQuery) (*pv1.ProjectVe
 }
 
 func (s *Service) render(r *request, in pv1.RenderRequest) (*pv1.RenderResponse, error) {
+	p, err := s.renderSource(r, in)
+	if err != nil {
+		return nil, err
+	}
+	return renderPayload(p, in)
+}
+
+func (s *Service) renderSource(r *request, in pv1.RenderRequest) (*promptspec.PromptVersionPayload, error) {
 	if r.asset.Kind != pv1.AssetKindPrompt {
 		return nil, invalid("Only prompt assets can be rendered")
 	}
@@ -1585,6 +1635,10 @@ func (s *Service) render(r *request, in pv1.RenderRequest) (*pv1.RenderResponse,
 	} else {
 		p = v.PromptPayload
 	}
+	return p, nil
+}
+
+func renderPayload(p *promptspec.PromptVersionPayload, in pv1.RenderRequest) (*pv1.RenderResponse, error) {
 	out := &pv1.RenderResponse{PromptType: p.PromptType, OutputSchema: p.OutputSchema}
 	if p.PromptType == promptspec.TypeText {
 		if in.Placeholders != nil {

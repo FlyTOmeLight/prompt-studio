@@ -19,6 +19,7 @@ await workbench(async (page, expirePreviewLease) => {
     await click("＋ 新建");
     await fill("资产名称", name);
     if (type) await dialog.getByLabel("类型").selectOption(type);
+    if (type === "chat") await label("生产提升需要通过评测").check();
     await click("创建资产", dialog);
     await page.getByRole("heading", { name, exact: true }).waitFor();
     await click("＋ 新建草稿");
@@ -60,6 +61,15 @@ await workbench(async (page, expirePreviewLease) => {
   const prod = page.locator('section[aria-label="production"]');
   async function release(version, rollback = false) {
     await click(rollback ? "回滚" : "提升版本", prod);
+    if (rollback) {
+      assert.deepEqual(
+        await dialog
+          .getByLabel("目标版本")
+          .locator("option")
+          .evaluateAll((options) => options.map((o) => o.value)),
+        [String(version)],
+      );
+    }
     await dialog.getByLabel("目标版本").selectOption(String(version));
     await dialog.getByText(new RegExp("→ v" + version + " · 兼容")).waitFor();
     if (rollback)
@@ -123,6 +133,12 @@ await workbench(async (page, expirePreviewLease) => {
     });
   await publish(1);
   await fill("文本模板", "{{> rules}} Welcome {{name}}!");
+  await click("调试当前编辑");
+  await fill("变量 JSON", '{"name":"Ada"}');
+  await click("运行对比");
+  await wait("test-model / Be concise. Welcome Ada!");
+  await click("收起调试");
+  console.log("PASS unsaved inline source and tenant-shared snippet");
   await click("保存草稿");
   await publish(2);
   await click("版本与对比");
@@ -135,8 +151,64 @@ await workbench(async (page, expirePreviewLease) => {
   await dependencies(false);
   console.log("PASS versions v1/v2, both diff modes and historical dependents");
   await scope(true);
+  await click("编辑资产");
+  await label("生产提升需要通过评测").check();
+  await click("保存修改");
+  await dialog.waitFor({ state: "hidden" });
+  await click("Playground");
+  await page.getByLabel("目标版本").selectOption("v2");
+  await page.getByLabel("对比版本").selectOption("v1");
+  await fill("模型", "alpha");
+  await fill("对比模型", "beta");
+  await fill("变量 JSON", '{"name":"Ada"}');
+  await click("运行对比");
+  await wait("alpha / Be concise. Hello Ada!");
+  await wait("beta / Be concise. Welcome Ada!");
+  assert.equal(await page.locator(".matrix article").count(), 4);
+  if (process.env.STUDIO_PLAYGROUND_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.STUDIO_PLAYGROUND_SCREENSHOT,
+      fullPage: true,
+    });
+  console.log("PASS 2 versions × 2 models and scoped Playground");
+  await click("发布与审计");
+  await prod.getByText("需通过评测").waitFor();
+  await click("提升版本", prod);
+  await dialog.getByLabel("目标版本").selectOption("1");
+  await dialog.getByText(/→ v1 · 兼容/).waitFor();
+  await confirm();
+  await page.getByRole("alert").filter({ hasText: "EvalGateFailed" }).waitFor();
+  await click("评测");
+  await page.getByLabel("评测版本").selectOption("1");
+  await page.getByLabel("基线版本").selectOption("2");
+  await click("填入示例");
+  await click("运行评测");
+  await wait("passed");
+  await click("查看明细");
+  await wait("test-model / Be concise. Hello Ada!");
+  const runId = await page
+    .locator('[aria-label="评测明细"] code')
+    .first()
+    .innerText();
+  if (process.env.STUDIO_EVAL_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.STUDIO_EVAL_SCREENSHOT,
+      fullPage: true,
+    });
+  assert.match(runId, /^[a-f0-9-]{36}$/);
   await click("发布与审计");
   await release(1);
+  await page.locator("tbody tr").first().getByText(runId).waitFor();
+  await prod.locator("button.primary:enabled").waitFor();
+  assert.equal(await button("回滚", prod).isDisabled(), true);
+  console.log("PASS rollback refuses never-released v2 while v1 is live");
+  console.log(
+    "PASS EvalGateFailed, golden set with baseline, passed promotion and evaluation audit",
+  );
+  await click("编辑资产");
+  await label("生产提升需要通过评测").uncheck();
+  await click("保存修改");
+  await dialog.waitFor({ state: "hidden" });
   await release(2);
   await release(1, true);
   await label("筛选环境").selectOption("production");
@@ -204,6 +276,11 @@ await workbench(async (page, expirePreviewLease) => {
     "PASS clone, delete, concurrent 409 with edits preserved, reload",
   );
   await create("Chat", "chat");
+  await click("编辑资产");
+  assert.equal(await label("生产提升需要通过评测").isChecked(), true);
+  await label("生产提升需要通过评测").uncheck();
+  await click("保存修改");
+  await dialog.waitFor({ state: "hidden" });
   await fill("消息模板", "Reply to the conversation");
   await click("＋ 添加消息");
   await label("消息角色").last().selectOption("placeholder");

@@ -74,9 +74,10 @@ type ValidationDetails struct {
 
 // ReleaseRequest promotes a prompt alias.
 type ReleaseRequest struct {
-	TargetVersion int64  `json:"targetVersion" binding:"required,min=1"` // TargetVersion is the candidate published version.
-	Force         bool   `json:"force"`                                  // Force bypasses the production compatibility check. When true, Reason is required.
-	Reason        string `json:"reason" binding:"max=512"`               // Reason records the justification supplied for the change.
+	EvalRunID     *string `json:"evalRunId,omitempty"`                    // Select a passed run instead of the latest passing evaluation.
+	TargetVersion int64   `json:"targetVersion" binding:"required,min=1"` // TargetVersion is the candidate published version.
+	Force         bool    `json:"force"`                                  // Force bypasses the production compatibility check. When true, Reason is required.
+	Reason        string  `json:"reason" binding:"max=512"`               // Reason records the justification supplied for the change.
 }
 
 // RollbackRequest rolls a prompt alias back to a published version.
@@ -88,6 +89,7 @@ type RollbackRequest struct {
 
 // ReleaseAudit is the durable record of one alias transition.
 type ReleaseAudit struct {
+	EvalRunID         *string       `json:"evalRunId,omitempty"`                                                  // Evaluation used for production promotion.
 	ID                uuid.UUID     `json:"id"`                                                                   // ID is the unique identifier of this record.
 	TenantID          string        `json:"tenantID"`                                                             // TenantID is the Forge tenant ID.
 	ProjectID         string        `json:"projectID,omitempty"`                                                  // ProjectID is the Forge project ID, omitted for tenant-scoped assets.

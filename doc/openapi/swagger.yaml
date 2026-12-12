@@ -329,6 +329,9 @@ definitions:
       prodRequireAdmin:
         description: ProdRequireAdmin requires manage access for production releases.
         type: boolean
+      prodRequireEval:
+        description: Requires manage access when supplied.
+        type: boolean
       promptType:
         description: PromptType is text or chat for prompts and omitted for snippets.
         enum:
@@ -445,6 +448,141 @@ definitions:
         description: UpdatedAt records when the current draft revision was written.
         type: string
     type: object
+  promptv1.EvalCaseResult:
+    properties:
+      baselineError:
+        type: string
+      baselinePassed:
+        type: boolean
+      error:
+        type: string
+      grader:
+        type: string
+      id:
+        type: string
+      output:
+        type: string
+      passed:
+        type: boolean
+    type: object
+  promptv1.EvalRunResponse:
+    properties:
+      assetID:
+        type: string
+      baselineVersionURI:
+        type: string
+      createdAt:
+        type: string
+      createdBy:
+        type: string
+      datasetURI:
+        type: string
+      finishedAt:
+        type: string
+      id:
+        type: string
+      source:
+        type: string
+      status:
+        type: string
+      summary:
+        $ref: '#/definitions/promptv1.EvalSummary'
+      versionNumber:
+        type: integer
+      versionURI:
+        type: string
+    type: object
+  promptv1.EvalSummary:
+    properties:
+      baselinePassRate:
+        type: number
+      error:
+        type: string
+      errorCount:
+        type: integer
+      failedCount:
+        type: integer
+      llmCalls:
+        description: Includes target and baseline requests.
+        type: integer
+      llmSuccesses:
+        description: Successful responses, regardless of grade.
+        type: integer
+      model:
+        type: string
+      passRate:
+        type: number
+      passRateDelta:
+        type: number
+      passThreshold:
+        type: number
+      passedCount:
+        type: integer
+      results:
+        items:
+          $ref: '#/definitions/promptv1.EvalCaseResult'
+        type: array
+    type: object
+  promptv1.GoldenEvalCase:
+    properties:
+      caseInsensitive:
+        type: boolean
+      expected:
+        type: string
+      expectedSchema:
+        type: object
+      grader:
+        enum:
+        - exact_match
+        - contains
+        - regex
+        - json_schema
+        - non_empty
+        type: string
+      id:
+        type: string
+      placeholders:
+        additionalProperties:
+          items:
+            $ref: '#/definitions/promptspec.RenderedMessage'
+          type: array
+        type: object
+      userInput:
+        type: string
+      variables:
+        additionalProperties: {}
+        type: object
+    required:
+    - grader
+    - id
+    type: object
+  promptv1.GoldenEvalRequest:
+    properties:
+      baselineVersion:
+        minimum: 1
+        type: integer
+      cases:
+        items:
+          $ref: '#/definitions/promptv1.GoldenEvalCase'
+        maxItems: 100
+        type: array
+      datasetURI:
+        type: string
+      maxTokens:
+        minimum: 1
+        type: integer
+      model:
+        type: string
+      passThreshold:
+        description: Defaults to 1.
+        maximum: 1
+        minimum: 0
+        type: number
+      temperature:
+        maximum: 2
+        minimum: 0
+        type: number
+    type: object
   promptv1.ListAliasesResponse:
     properties:
       items:
@@ -485,6 +623,15 @@ definitions:
         description: NextCursor continues the list when there are more records.
         type: string
     type: object
+  promptv1.ListVersionEvalsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/promptv1.EvalRunResponse'
+        type: array
+      nextCursor:
+        type: string
+    type: object
   promptv1.ListVersionsResponse:
     properties:
       items:
@@ -495,6 +642,114 @@ definitions:
       nextCursor:
         description: NextCursor continues the list when there are more records.
         type: string
+    type: object
+  promptv1.PlaygroundCell:
+    properties:
+      completionTokens:
+        type: integer
+      error:
+        type: string
+      finishReason:
+        type: string
+      latencyMs:
+        type: integer
+      manifest:
+        $ref: '#/definitions/promptspec.RenderManifest'
+      model:
+        type: string
+      output:
+        type: string
+      promptTokens:
+        type: integer
+      renderedMessages:
+        items:
+          $ref: '#/definitions/promptspec.RenderedMessage'
+        type: array
+      renderedText:
+        type: string
+      targetIndex:
+        type: integer
+      targetLabel:
+        type: string
+      totalTokens:
+        type: integer
+    type: object
+  promptv1.PlaygroundModelSpec:
+    properties:
+      maxTokens:
+        minimum: 1
+        type: integer
+      model:
+        type: string
+      temperature:
+        maximum: 2
+        minimum: 0
+        type: number
+      topP:
+        maximum: 1
+        minimum: 0
+        type: number
+    required:
+    - model
+    type: object
+  promptv1.PlaygroundRunRequest:
+    properties:
+      models:
+        items:
+          $ref: '#/definitions/promptv1.PlaygroundModelSpec'
+        maxItems: 4
+        type: array
+      placeholders:
+        additionalProperties:
+          items:
+            $ref: '#/definitions/promptspec.RenderedMessage'
+          type: array
+        type: object
+      targets:
+        items:
+          $ref: '#/definitions/promptv1.PlaygroundTarget'
+        maxItems: 4
+        minItems: 1
+        type: array
+      userInput:
+        type: string
+      variables:
+        additionalProperties: {}
+        type: object
+    required:
+    - targets
+    type: object
+  promptv1.PlaygroundRunResponse:
+    properties:
+      cells:
+        items:
+          $ref: '#/definitions/promptv1.PlaygroundCell'
+        type: array
+    type: object
+  promptv1.PlaygroundTarget:
+    properties:
+      alias:
+        enum:
+        - staging
+        - preview
+        - production
+        type: string
+      assetID:
+        type: string
+      draftID:
+        type: string
+      label:
+        type: string
+      promptSource:
+        $ref: '#/definitions/promptspec.PromptSourcePayload'
+      promptType:
+        description: PromptType is text or chat for prompt assets.
+        enum:
+        - text
+        - chat
+        type: string
+      versionNumber:
+        type: integer
     type: object
   promptv1.ProjectVersion:
     properties:
@@ -595,6 +850,9 @@ definitions:
       createdAt:
         description: CreatedAt records when the record was created.
         type: string
+      evalRunId:
+        description: Evaluation used for production promotion.
+        type: string
       force:
         description: Force records a request to bypass the production compatibility
           check.
@@ -648,6 +906,9 @@ definitions:
     type: object
   promptv1.ReleaseRequest:
     properties:
+      evalRunId:
+        description: Select a passed run instead of the latest passing evaluation.
+        type: string
       force:
         description: Force bypasses the production compatibility check. When true,
           Reason is required.
@@ -777,8 +1038,8 @@ definitions:
         description: ProdRequireAdmin changes the production release permission requirement.
         type: boolean
       prodRequireEval:
-        description: ProdRequireEval can be disabled. Enabling it is unavailable in
-          M1.
+        description: ProdRequireEval requires passing evaluation evidence for production
+          promotion.
         type: boolean
     type: object
   promptv1.UpdateDraftRequest:
@@ -862,6 +1123,72 @@ info:
   title: Prompt Studio API
   version: 0.1.0
 paths:
+  /v1/playground/run:
+    post:
+      description: Missing LLM configuration or complete inference outage returns
+        503 LLMUnavailable. Partial errors are included in the response.
+      parameters:
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
+        required: true
+        type: string
+      - description: Optional project scope
+        in: header
+        name: x-forge-project-id
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.PlaygroundRunRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.PlaygroundRunResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Compare rendered prompts across models
+      tags:
+      - evaluations
   /v1/prompts:
     get:
       parameters:
@@ -1275,6 +1602,9 @@ paths:
       - prompts
   /v1/prompts/{id}/aliases/{alias}/promote:
     post:
+      description: When prodRequireEval is enabled, production requires a passed run
+        for the target version. Missing or invalid evidence returns 409 EvalGateFailed
+        unless a manager forces promotion with a reason.
       parameters:
       - description: Tenant scope selection
         in: header
@@ -2067,6 +2397,74 @@ paths:
       summary: Replace a draft if its revision matches
       tags:
       - prompts
+  /v1/prompts/{id}/evals/{evalID}:
+    get:
+      parameters:
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
+        required: true
+        type: string
+      - description: Optional project scope
+        in: header
+        name: x-forge-project-id
+        type: string
+      - description: Asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Evaluation run ID
+        in: path
+        name: evalID
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.EvalRunResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Read evaluation and case results
+      tags:
+      - evaluations
   /v1/prompts/{id}/render:
     post:
       parameters:
@@ -2470,6 +2868,170 @@ paths:
       summary: Get a published version
       tags:
       - prompts
+  /v1/prompts/{id}/versions/{number}/evals:
+    get:
+      parameters:
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
+        required: true
+        type: string
+      - description: Optional project scope
+        in: header
+        name: x-forge-project-id
+        type: string
+      - description: Asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Version number
+        in: path
+        minimum: 1
+        name: number
+        required: true
+        type: integer
+      - default: 20
+        description: Page size
+        in: query
+        maximum: 100
+        minimum: 1
+        name: limit
+        type: integer
+      - description: Cursor from a previous page
+        in: query
+        name: cursor
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.ListVersionEvalsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: List evaluations for a published version
+      tags:
+      - evaluations
+  /v1/prompts/{id}/versions/{number}/evals/golden:
+    post:
+      description: Missing LLM configuration or complete inference outage returns
+        503 LLMUnavailable. Partial errors are included in the response.
+      parameters:
+      - description: Tenant scope selection
+        in: header
+        name: x-forge-tenant-id
+        required: true
+        type: string
+      - description: Optional project scope
+        in: header
+        name: x-forge-project-id
+        type: string
+      - description: Asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Version number
+        in: path
+        minimum: 1
+        name: number
+        required: true
+        type: integer
+      - description: Idempotency key
+        in: header
+        maxLength: 64
+        minLength: 1
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: Request body
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.GoldenEvalRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.EvalRunResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/promptv1.ValidationErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Evaluate a published prompt against a golden set
+      tags:
+      - evaluations
 produces:
 - application/json
 securityDefinitions:
