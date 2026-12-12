@@ -14,7 +14,11 @@
      AllowedPropagationServices = ["prompt-studio", "agentic-kit-api"]
      ```
 
-## 必填环境变量
+4. **`agentic-kit-api` >= `v0.21.1`**（启用 M2 灰度联动与指标时）：
+   - 在 `agentic-kit-api` 的 `[Tenant]` 配置中将 `prompt-studio` 加入 `AllowedPropagationServices = ["prompt-studio", "agentic-kit-api"]`；
+   - 配置 `PROMPT_STUDIO_AGENTIC_ENDPOINT` 与可选的 `PROMPT_STUDIO_AGENTIC_SERVICE_API_KEY`。
+
+## 环境变量
 
 | 变量 | 说明 | 默认值 |
 |---|---|---|
@@ -25,6 +29,11 @@
 | `PROMPT_STUDIO_TENANT_SERVICE_API_KEY` | Prompt Studio 在 Forge 注册的服务凭据（`ftk_...`） | 必填 |
 | `PROMPT_STUDIO_ARTIFACT_ENDPOINT` | `artifact-go` 内网地址 | 必填 |
 | `PROMPT_STUDIO_ARTIFACT_SERVICE_API_KEY` | Prompt Studio 调用 `artifact-go` 透传使用的服务凭据（`ftk_...`） | 必填 |
+| `PROMPT_STUDIO_LLM_BASE_URL` | 可选，OpenAI 兼容推理端点（含 `/v1`，启用 Playground 与 Golden Set） | 空（关闭） |
+| `PROMPT_STUDIO_LLM_API_KEY` | 可选，推理端点凭据 | 空 |
+| `PROMPT_STUDIO_LLM_DEFAULT_MODEL` | 可选，默认推理模型 | 空 |
+| `PROMPT_STUDIO_AGENTIC_ENDPOINT` | 可选，`agentic-kit-api` 内网地址（启用 Agent 灰度与指标） | 空（关闭） |
+| `PROMPT_STUDIO_AGENTIC_SERVICE_API_KEY` | 可选，查询 `/internal/v1/metrics/prompts` 的服务凭据（缺省复用 Forge 服务凭据） | 空 |
 
 ## 快速启动
 
@@ -38,8 +47,12 @@ docker compose -f deploy/docker-compose.yml up --build
 
 ## 四方真服务端到端冒烟
 
-当同工作区存在 `forge-tenant-api`、`artifact-go`、`agentic-kit-api` 时，可直接运行真实四服务联调脚本（自动拉起临时 PostgreSQL 17 与 Redis 7.2 并在退出时清理）：
+当同工作区存在 `forge-tenant-api`、`artifact-go`、`agentic-kit-api`（`v0.21.1+`）时，可直接运行真实四服务联调脚本（覆盖 M1 冻结与 M2 粘性灰度、原子 `defaults` 继承、跨服务指标与回滚/晋升；自动拉起临时 PostgreSQL 17 与 Redis 7.2 并在退出时清理）：
 
 ```bash
+# 仅跑四方真服务联调（M1 + M2 B 线）
 bash scripts/e2e-four-services.sh
+
+# 同时启用真实外部 LLM 联调（Playground + Golden Set + outputSchema + prodRequireEval 门禁）
+E2E_LLM_BASE_URL="http://127.0.0.1:3425/v1" E2E_LLM_MODEL="group/fast" bash scripts/e2e-four-services.sh
 ```
