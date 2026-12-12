@@ -205,6 +205,70 @@ await workbench(async (page, expirePreviewLease) => {
   console.log(
     "PASS EvalGateFailed, golden set with baseline, passed promotion and evaluation audit",
   );
+  const rollout = page.locator('section[aria-label="Agent 灰度发布"]');
+  const update = async (action, rev, weight, defaults) => {
+    await label("灰度操作").selectOption("agent_canary_" + action);
+    if (action === "start") {
+      await label("目标 Prompt 版本").selectOption("1");
+      if (defaults)
+        await fill("Prompt 默认值（可选）", JSON.stringify(defaults));
+    }
+    if (weight) await fill("灰度权重（%）", String(weight));
+    if (action === "rollback") {
+      await fill("灰度原因", "Regression");
+      await rollout.getByRole("checkbox").check();
+    }
+    const sending = page.waitForRequest((r) =>
+      r.url().endsWith("/agent-rollout"),
+    );
+    await click("提交灰度操作", rollout);
+    assert.deepEqual((await sending).postDataJSON().promptDefaults, defaults);
+    await wait("support · r" + rev);
+    await page
+      .locator("tbody tr")
+      .first()
+      .filter({ hasText: "agent_canary_" + action })
+      .getByText("succeeded")
+      .waitFor();
+    assert.equal(await label("预期灰度修订号").inputValue(), String(rev));
+  };
+  await fill("Agent ID", "support");
+  await update("start", 1, 10);
+  await wait("灰度 10%");
+  await wait("已迁移 0 个会话");
+  await update("adjust", 2, 50);
+  await wait("灰度 50%");
+  await update("promote", 3);
+  await wait("主版本 v4");
+  await page.locator("tbody tr").first().getByText(runId).waitFor();
+  await update("start", 4, 10, {});
+  assert.equal(await label("Prompt 默认值（可选）").inputValue(), "");
+  await update("rollback", 5);
+  await wait("已迁移 2 个会话");
+  await wait("灰度 0%");
+  await page.locator("tbody tr").first().getByText("Agent support").waitFor();
+  console.log(
+    "PASS Agent start 10% with inherited defaults, adjust 50%, eval-gated promotion, clear defaults and migrate on rollback",
+  );
+  await click("运行指标");
+  await wait("secondary");
+  await fill("筛选 Agent ID", "support");
+  const refreshed = page.waitForResponse(
+    (r) => r.url().includes("/metrics?agentID=support") && r.ok(),
+  );
+  await click("刷新");
+  await refreshed;
+  await wait("0.061000");
+  const groups = page.getByRole("table", { name: "运行指标对比" });
+  assert.equal(await groups.locator("tbody tr").count(), 2);
+  assert.match(
+    await groups.innerText(),
+    /primary.*95.0%.*51.0.*98.0.*5600.*canary.*100.0%/s,
+  );
+  console.log(
+    "PASS Agent metrics by version and bucket with filter and service-key fallback",
+  );
+  await click("发布与审计");
   await click("编辑资产");
   await label("生产提升需要通过评测").uncheck();
   await click("保存修改");

@@ -42,3 +42,10 @@ DefaultModel = "${env: PROMPT_STUDIO_LLM_DEFAULT_MODEL:}"
 AllowedModels = []
 Timeout = "60s"
 MaxConcurrency = 4
+
+# Optional. Metrics use the ForgeTenant service key when no dedicated key is set.
+# Agent rollouts always use the authenticated caller's Bearer header.
+[AgenticKit]
+Endpoint = "${env: PROMPT_STUDIO_AGENTIC_ENDPOINT:}"
+ServiceAPIKey = "${env: PROMPT_STUDIO_AGENTIC_SERVICE_API_KEY:}"
+Timeout = "15s"

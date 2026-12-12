@@ -267,7 +267,7 @@ func TestPromptStudio(t *testing.T) {
 	eq(e == nil, e)
 	t.Cleanup(func() { _ = art.Close() })
 	core.SetMode(core.TestMode)
-	rt, svc := core.NewEngine(), NewService(d, ten, art, nil)
+	rt, svc := core.NewEngine(), NewService(d, ten, art, nil, nil)
 	rt.Use(servermiddleware.RequestID())
 	NewController(svc).RegisterRoutes(rt.Group(""))
 
@@ -314,9 +314,9 @@ func TestPromptStudio(t *testing.T) {
 		return rd[v1.PublishVersionResponse](t, fn("POST", p+"/versions", b, k), 201).Version
 	}
 
-	// 0. All 27 routes enforce auth before business logic
+	// 0. All 29 routes enforce auth before business logic
 	routes := rt.Routes()
-	eq(len(routes) == 27, len(routes))
+	eq(len(routes) == 29, len(routes))
 	hdrs := [3]string{constants.HeaderAuthorization, constants.HeaderTenantID, constants.HeaderProjectID}
 	for _, route := range routes {
 		ep := strings.NewReplacer(":id", "1", ":draftID", "1", ":number", "1", ":alias", "production", ":auditID", "1").
@@ -999,6 +999,9 @@ func TestPromptStudio(t *testing.T) {
 		bad(w("POST", golden, partial, "total-outage"), 503, v1.CodeLLMUnavailable)
 	}
 	eq(calls.Load() == before+4, calls.Load())
+	t.Run("AgentCanaryAndMetrics", func(t *testing.T) {
+		testAgentIntegration(t, svc, sdk, w, adm, gated, chat, snippetPath, run.ID)
+	})
 	bad(w("PATCH", gp, data{"prodRequireEval": false}), 403, v1.CodeForbiddenManageRequired)
 	eq(!rd[v1.AssetResponse](t, adm("PATCH", gp, data{"prodRequireEval": false}), 200).ProdRequireEval)
 }

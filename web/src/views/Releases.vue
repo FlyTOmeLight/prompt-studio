@@ -11,6 +11,7 @@ import type {
   VersionSummary,
   Environment,
 } from "../types/prompt";
+import AgentRollout from "./AgentRollout.vue";
 import Modal from "../components/Modal.vue";
 const { api, asset } = defineProps<{ api: AssetApi; asset: Asset }>();
 const aliases = ref<Alias[]>([]),
@@ -192,6 +193,14 @@ async function submit() {
         </div>
       </section>
     </div>
+    <AgentRollout
+      v-if="asset.promptType === 'text' && !asset.archivedAt"
+      :api="api"
+      :asset="asset"
+      :versions="versions"
+      :busy="busy"
+      @refresh="load"
+    />
     <section class="panel stack">
       <div class="row">
         <h2>发布审计</h2>
@@ -221,8 +230,23 @@ async function submit() {
               :key="a.id"
             >
               <td>{{ new Date(a.createdAt).toLocaleString() }}</td>
-              <td>{{ a.alias }}</td>
-              <td>{{ a.action }}{{ a.force ? " · 强制" : "" }}</td>
+              <td v-if="a.targetAgentID">
+                <div class="row">
+                  <span class="pill">Agent {{ a.targetAgentID }}</span
+                  ><span class="pill amber">{{ a.canaryWeight }}%</span>
+                </div>
+                <small
+                  >{{ a.subAgentName }} r{{ a.fromAliasRevision }} →
+                  {{
+                    a.toAliasRevision != null ? "r" + a.toAliasRevision : "—"
+                  }}</small
+                >
+              </td>
+              <td v-else>{{ a.alias }}</td>
+              <td>
+                {{ a.action }}{{ a.force ? " · 强制" : ""
+                }}{{ a.forceMigrateActiveSessions ? " · 迁移会话" : "" }}
+              </td>
               <td>
                 {{ a.fromVersion ? "v" + a.fromVersion : "—" }} → v{{
                   a.toVersion
@@ -341,10 +365,9 @@ async function submit() {
         </select></label
       >
       <label
-        >目标别名修订号（可选）<input
-          type="number"
-          min="0"
-          v-model.number="revision"
+        >{{
+          unknown.targetAgentID ? "Agent 灰度修订号" : "目标别名修订号"
+        }}（可选）<input type="number" min="0" v-model.number="revision"
       /></label>
       <label
         >处理依据<textarea

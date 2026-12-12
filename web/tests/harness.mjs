@@ -105,6 +105,8 @@ export async function workbench(test) {
         PROMPT_STUDIO_ADMIN_LISTEN: "127.0.0.1:" + (await freePort()),
         PROMPT_STUDIO_DATABASE_URL: `postgres://postgres:e2e@127.0.0.1:${pgPort}/postgres?sslmode=disable`,
         PROMPT_STUDIO_TENANT_ENDPOINT: endpoint,
+        PROMPT_STUDIO_AGENTIC_ENDPOINT: endpoint,
+        PROMPT_STUDIO_AGENTIC_SERVICE_API_KEY: "",
         PROMPT_STUDIO_LLM_BASE_URL: endpoint,
         PROMPT_STUDIO_LLM_DEFAULT_MODEL: "test-model",
         PROMPT_STUDIO_LLM_API_KEY: "",

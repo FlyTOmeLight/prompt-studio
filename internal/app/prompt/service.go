@@ -43,6 +43,7 @@ import (
 
 // Service implements tenant- and project-scoped prompt operations.
 type Service struct {
+	agentic  *client.Agentic
 	db       *gorm.DB
 	tenant   *tenantv1.Client
 	artifact *client.Artifact
@@ -50,8 +51,14 @@ type Service struct {
 }
 
 // NewService builds the prompt operations with their database and peer clients.
-func NewService(db *gorm.DB, tenant *tenantv1.Client, artifact *client.Artifact, llm *client.LLMClient) *Service {
-	return &Service{db: db, tenant: tenant, artifact: artifact, llm: llm}
+func NewService(
+	db *gorm.DB,
+	tenant *tenantv1.Client,
+	artifact *client.Artifact,
+	llm *client.LLMClient,
+	agentic *client.Agentic,
+) *Service {
+	return &Service{db: db, tenant: tenant, artifact: artifact, llm: llm, agentic: agentic}
 }
 
 type request struct {
@@ -678,7 +685,7 @@ func (s *Service) latestSuccessfulReleases(r *request, ids []uuid.UUID) (
 	const ord = "asset_id, alias, resolved_at DESC NULLS LAST, prompt_release_audits.created_at DESC, prompt_release_audits.id DESC"
 	err := s.db.WithContext(r.ctx).Model(&table.PromptReleaseAudit{}).
 		Select("DISTINCT ON (asset_id, alias) asset_id, alias, to_version, resolved_at").
-		Joins(join).
+		Joins(join).Where("target_agent_id IS NULL").
 		Where("prompt_release_audits.tenant_id = ? AND asset_id IN ? AND status = ?", r.identity.TenantID, ids, pv1.ReleaseStatusSucceeded).
 		Order(ord).Find(&rows).Error
 	for _, row := range rows {
@@ -740,10 +747,13 @@ func (s *Service) previewCompatibility(r *request, p pv1.AliasPath, in pv1.Compa
 }
 
 type auditReplay struct {
-	Fingerprint, TargetID                                              string        `json:",omitempty"`
-	Failure                                                            *auditFailure `json:",omitempty"`
-	Checks                                                             int           `json:",omitempty"`
-	ResolutionKey, ResolutionFingerprint, ResolutionReason, ResolverID string        `json:",omitempty"`
+	Rollout                                                            *client.RolloutResult `json:",omitempty"`
+	ForceMigrateActiveSessions                                         bool                  `json:",omitempty"`
+	SubAgentName                                                       string                `json:",omitempty"`
+	Fingerprint, TargetID                                              string                `json:",omitempty"`
+	Failure                                                            *auditFailure         `json:",omitempty"`
+	Checks                                                             int                   `json:",omitempty"`
+	ResolutionKey, ResolutionFingerprint, ResolutionReason, ResolverID string                `json:",omitempty"`
 }
 
 type auditFailure struct {
@@ -776,14 +786,32 @@ func auditView(a *table.PromptReleaseAudit) pv1.ReleaseAudit {
 	if a.EvalRunID != nil {
 		evalID = new(a.EvalRunID.String())
 	}
+	m := replayMeta(a)
 	return pv1.ReleaseAudit{
-		EvalRunID: evalID,
-		ID:        a.ID, TenantID: a.TenantID, ProjectID: a.ProjectID, AssetID: a.AssetID,
-		Alias: a.Alias, Action: a.Action, Status: a.Status, LeaseUntil: a.LeaseUntil,
-		FromVersion: a.FromVersion, FromAliasRevision: a.FromAliasRevision,
-		ToVersion: a.ToVersion, ToAliasRevision: a.ToAliasRevision, Force: a.Force, Reason: a.Reason,
-		ActorID: a.ActorID, RequestKey: a.RequestKey, CreatedAt: a.CreatedAt, ResolvedAt: a.ResolvedAt,
-		ResolutionReason: replayMeta(a).ResolutionReason,
+		TargetAgentID:              a.TargetAgentID,
+		CanaryWeight:               a.CanaryWeight,
+		ForceMigrateActiveSessions: m.ForceMigrateActiveSessions,
+		SubAgentName:               m.SubAgentName,
+		EvalRunID:                  evalID,
+		ID:                         a.ID,
+		TenantID:                   a.TenantID,
+		ProjectID:                  a.ProjectID,
+		AssetID:                    a.AssetID,
+		Alias:                      a.Alias,
+		Action:                     a.Action,
+		Status:                     a.Status,
+		LeaseUntil:                 a.LeaseUntil,
+		FromVersion:                a.FromVersion,
+		FromAliasRevision:          a.FromAliasRevision,
+		ToVersion:                  a.ToVersion,
+		ToAliasRevision:            a.ToAliasRevision,
+		Force:                      a.Force,
+		Reason:                     a.Reason,
+		ActorID:                    a.ActorID,
+		RequestKey:                 a.RequestKey,
+		CreatedAt:                  a.CreatedAt,
+		ResolvedAt:                 a.ResolvedAt,
+		ResolutionReason:           m.ResolutionReason,
 	}
 }
 
@@ -806,7 +834,12 @@ func auditStatus(a *table.PromptReleaseAudit, m auditReplay) (*pv1.ReleaseAudit,
 	return nil, errors.New("invalid release audit state")
 }
 
-func (s *Service) lookupRelease(r *request, name pv1.ReleaseAlias, fp string, pre bool) (*pv1.ReleaseAudit, error) {
+func (s *Service) lookupReleaseRow(
+	r *request,
+	name pv1.ReleaseAlias,
+	fp string,
+	pre bool,
+) (*table.PromptReleaseAudit, error) {
 	var row table.PromptReleaseAudit
 	active := []pv1.ReleaseStatus{pv1.ReleaseStatusPending, pv1.ReleaseStatusUnknown}
 	order := clause.OrderBy{Expression: clause.Expr{SQL: "(request_key = ?) DESC", Vars: []any{r.requestKey}}}
@@ -825,7 +858,15 @@ func (s *Service) lookupRelease(r *request, name pv1.ReleaseAlias, fp string, pr
 	if err != nil {
 		return nil, err
 	}
-	return auditStatus(&row, m)
+	return &row, nil
+}
+
+func (s *Service) lookupRelease(r *request, name pv1.ReleaseAlias, fp string, pre bool) (*pv1.ReleaseAudit, error) {
+	row, err := s.lookupReleaseRow(r, name, fp, pre)
+	if err != nil {
+		return nil, err
+	}
+	return auditStatus(row, replayMeta(row))
 }
 
 func (s *Service) promote(r *request, p pv1.AliasPath, in pv1.ReleaseRequest) (*pv1.ReleaseAudit, error) {
@@ -896,61 +937,7 @@ func (s *Service) release(r *request, name pv1.ReleaseAlias, act pv1.ReleaseActi
 	if cur.Target != nil {
 		row.FromVersion = &cur.Target.Sequence
 	}
-	var admitted bool
-	permChanged := errors.New("production manage requirement changed")
-	insert := func(tx *gorm.DB) error {
-		locked, err := tryArchiveLock(tx, "SELECT pg_try_advisory_xact_lock_shared(?, ?)", r.asset.ID)
-		if err != nil {
-			return err
-		}
-		if !locked {
-			return conflict(pv1.CodeReleaseOperationPending, "Asset archival is in progress")
-		}
-		a, err := r.loadAsset(tx.Clauses(clause.Locking{Strength: "UPDATE"}), row.AssetID)
-		switch {
-		case err != nil:
-			return err
-		case a.ArchivedAt != nil:
-			return conflict(pv1.CodeArtifactArchived, "Asset is archived")
-		case !manageOK && prod && a.ProdRequireAdmin:
-			return permChanged
-		}
-		if prod && a.ProdRequireEval && act == pv1.ReleaseActionRollback {
-			var prior table.PromptReleaseAudit
-			err := tx.Select("id").
-				Where("tenant_id = ? AND project_id = ? AND asset_id = ?", row.TenantID, row.ProjectID, row.AssetID).
-				Where("alias = ? AND status = ? AND to_version = ?", name, pv1.ReleaseStatusSucceeded, row.ToVersion).
-				Take(&prior).Error
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return conflict(
-					pv1.CodeEvalGateFailed,
-					"Version was never released to production. Use promote instead",
-				)
-			}
-			if err != nil {
-				return err
-			}
-		} else if prod && a.ProdRequireEval {
-			row.EvalRunID, err = passingEval(tx, r, in)
-			if err != nil {
-				return err
-			}
-		}
-		if err := tx.Raw("SELECT clock_timestamp()").Scan(&row.CreatedAt).Error; err != nil {
-			return err
-		}
-		row.LeaseUntil = new(row.CreatedAt.Add(client.ReleaseLeaseDuration))
-		res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
-		admitted = res.RowsAffected == 1
-		return res.Error
-	}
-	db := s.db.WithContext(r.ctx)
-	if err = db.Transaction(insert); errors.Is(err, permChanged) {
-		if err = s.requireManage(r); err == nil {
-			manageOK = true
-			err = db.Transaction(insert)
-		}
-	}
+	admitted, err := s.admitRelease(r, &row, in, manageOK)
 	if err != nil {
 		return nil, err
 	}
@@ -1003,6 +990,74 @@ func (s *Service) release(r *request, name pv1.ReleaseAlias, act pv1.ReleaseActi
 		return nil, failure(503, pv1.CodeReleaseOutcomeUnknown, "Release outcome unreadable")
 	}
 	return auditStatus(&row, replayMeta(&row))
+}
+
+// admitRelease serializes policy checks and lease acquisition against archival and policy edits.
+func (s *Service) admitRelease(
+	r *request,
+	row *table.PromptReleaseAudit,
+	in pv1.ReleaseRequest,
+	manageOK bool,
+) (bool, error) {
+	name, act := row.Alias, row.Action
+	prod := name == pv1.AliasProduction || act == pv1.ReleaseActionAgentCanaryPromote
+	var admitted bool
+	permChanged := errors.New("production manage requirement changed")
+	insert := func(tx *gorm.DB) error {
+		locked, err := tryArchiveLock(tx, "SELECT pg_try_advisory_xact_lock_shared(?, ?)", r.asset.ID)
+		if err != nil {
+			return err
+		}
+		if !locked {
+			return conflict(pv1.CodeReleaseOperationPending, "Asset archival is in progress")
+		}
+		a, err := r.loadAsset(tx.Clauses(clause.Locking{Strength: "UPDATE"}), row.AssetID)
+		switch {
+		case err != nil:
+			return err
+		case a.ArchivedAt != nil:
+			return conflict(pv1.CodeArtifactArchived, "Asset is archived")
+		case !manageOK && prod && a.ProdRequireAdmin:
+			return permChanged
+		}
+		if prod && a.ProdRequireEval && act == pv1.ReleaseActionRollback {
+			var prior table.PromptReleaseAudit
+			err := tx.Select("id").
+				Where("tenant_id = ? AND project_id = ? AND asset_id = ?", row.TenantID, row.ProjectID, row.AssetID).
+				Where("alias = ? AND status = ? AND to_version = ?", name, pv1.ReleaseStatusSucceeded, row.ToVersion).
+				Take(&prior).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return conflict(
+					pv1.CodeEvalGateFailed,
+					"Version was never released to production. Use promote instead",
+				)
+			}
+			if err != nil {
+				return err
+			}
+		} else if prod && (a.ProdRequireEval || row.TargetAgentID != nil && in.EvalRunID != nil) {
+			row.EvalRunID, err = passingEval(tx, r, in)
+			if err != nil {
+				return err
+			}
+		}
+		if err := tx.Raw("SELECT clock_timestamp()").Scan(&row.CreatedAt).Error; err != nil {
+			return err
+		}
+		row.LeaseUntil = new(row.CreatedAt.Add(client.ReleaseLeaseDuration))
+		res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(row)
+		admitted = res.RowsAffected == 1
+		return res.Error
+	}
+	db := s.db.WithContext(r.ctx)
+	err := db.Transaction(insert)
+	if errors.Is(err, permChanged) {
+		if err = s.requireManage(r); err == nil {
+			manageOK = true
+			err = db.Transaction(insert)
+		}
+	}
+	return admitted, err
 }
 
 func (s *Service) listAudits(r *request, in pv1.ListAuditsRequest) (*pv1.ListAuditsResponse, error) {
@@ -1072,6 +1127,15 @@ func (s *Service) resolveAudit(r *request, path pv1.AuditPath, in pv1.ResolveAud
 		if row.Status != pv1.ReleaseStatusUnknown {
 			return conflict(pv1.CodeRevisionConflict, "Only unknown releases can be resolved")
 		}
+		// A successful Agent CAS advances exactly one revision. Never bind a
+		// manually confirmed candidate to an unrelated later rollout.
+		if row.TargetAgentID != nil && in.ResolvedStatus == pv1.ReleaseStatusSucceeded {
+			next := row.FromAliasRevision + 1
+			if in.ToAliasRevision != nil && *in.ToAliasRevision != next {
+				return invalid("Confirmed Agent rollout revision must follow the expected revision")
+			}
+			in.ToAliasRevision = &next
+		}
 		m.ResolutionKey, m.ResolutionFingerprint = r.requestKey, fp
 		m.ResolutionReason, m.ResolverID = in.Reason, r.identity.ActorID
 		f := m.fields(in.ResolvedStatus, in.ToAliasRevision)
@@ -1125,6 +1189,10 @@ func (s *Service) ReconcileExpired(ctx context.Context) error {
 		row := &rows[i]
 		fields, err := func() (map[string]any, error) {
 			m := replayMeta(row)
+			// The reconciler cannot inspect an owner-only Agent using service credentials.
+			if row.TargetAgentID != nil {
+				return map[string]any{"status": pv1.ReleaseStatusUnknown}, nil
+			}
 			a, err := table.GetPromptAsset(ctx, s.db, row.TenantID, projectPtr(row.ProjectID), row.AssetID)
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return map[string]any{"status": pv1.ReleaseStatusUnknown, "lease_until": nil}, nil
