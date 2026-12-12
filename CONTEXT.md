@@ -6,7 +6,7 @@
 
 **Prompt**：存放在 `artifact-go`（`type="prompt"`）的正式提示词，包含正文模板、可选的片段引用表（`snippets`）、输入变量 Schema、可选输出结构 `outputSchema`（仅 `chat` 类型可用）、推荐模型参数，以及发布时展开好的只读模板（`compiledTemplate` / `compiledMessages`）。
 
-**复用片段（Snippet）**：存放在 `artifact-go`（`type="prompt-snippet"`）的纯静态公共段落（如安全规范、输出格式、代码审查清单）。M1 先支持项目级共享，M2 扩展支持租户级跨项目共享（`ProjectID=nil`）。`Snippet` 不能单独上线，只能被同项目（M2 含同租户共享）的 `Prompt` 用 `{{> 局部名}}` 引用（禁止跨项目引用、禁止嵌套）；归档不可逆，只禁止新版本再引用，不影响已有历史版本读取。
+**复用片段（Snippet）**：存放在 `artifact-go`（`type="prompt-snippet"`）的纯静态公共段落（如安全规范、输出格式、代码审查清单）。支持项目级与租户级共享（`ProjectID=nil` 表示租户级）。`Snippet` 不能单独上线，只能被同项目或同租户的 `Prompt` 用 `{{> 局部名}}` 引用（禁止跨租户或跨其他项目引用、禁止嵌套）；归档不可逆，只禁止新版本再引用，不影响已有历史版本读取。
 
 **Prompt 类型（PromptType）**：区分 `Prompt` 结构形态的不可变声明，对齐业界通行的 `text` / `chat` 两类：
 - `text`：单段系统提示词模板，供 `agentic-kit-api` 使用（不含多轮历史占位符、不含 `fewShot`、不允许设置 `outputSchema`）；
