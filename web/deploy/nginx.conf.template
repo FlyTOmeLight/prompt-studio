@@ -1,0 +1,16 @@
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+
+    location = /healthz { return 200 "ok\n"; }
+    location /internal/ { return 404; }
+    location /v1/ {
+        proxy_pass ${PROMPT_STUDIO_UPSTREAM};
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location / { try_files $uri $uri/ /index.html; }
+}
