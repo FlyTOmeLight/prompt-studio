@@ -1,0 +1,34 @@
+AppName = "prompt-studio"
+AppCode = 100
+RunMode = "release"
+# Use whole seconds for the release lease cron.
+ReleaseReconcileInterval = "5s"
+
+[HTTPServer]
+Listen = "${env: PROMPT_STUDIO_LISTEN:127.0.0.1:18081}"
+AdminListen = "${env: PROMPT_STUDIO_ADMIN_LISTEN:127.0.0.1:18082}"
+MetricsEnable = true
+PprofEnable = false
+ReadTimeout = 10000
+WriteTimeout = 30000
+IdleTimeout = 60000
+
+[DB]
+Driver = "PostgreSQL"
+DSN = "${env: PROMPT_STUDIO_DATABASE_URL}"
+MaxIdleConns = 5
+MaxOpenConns = 10
+ConnMaxIdleTime = 60
+ConnMaxLifeTime = 300
+AutoMigrate = true
+
+[ForgeTenant]
+Endpoint = "${env: PROMPT_STUDIO_TENANT_ENDPOINT}"
+ServiceAPIKey = "${env: PROMPT_STUDIO_TENANT_SERVICE_API_KEY}"
+Timeout = "15s"
+
+[Artifact]
+Endpoint = "${env: PROMPT_STUDIO_ARTIFACT_ENDPOINT}"
+ServiceAPIKey = "${env: PROMPT_STUDIO_ARTIFACT_SERVICE_API_KEY}"
+Timeout = "30s"
+PutAliasTimeout = "15s"

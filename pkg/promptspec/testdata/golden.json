@@ -1,0 +1,229 @@
+{
+  "version": 1,
+  "canonicalJSON": [
+    {
+      "name": "numbers_and_escape_thresholds",
+      "input": {
+        "negativeZero": -0,
+        "small": 1e-7,
+        "fixed": 0.000001,
+        "large": 1e+21,
+        "rounded": 333333333.3333333,
+        "html": "<&>",
+        "unicode": "  ",
+        "controls": "\u0000\u000f\b\t\n\f\r"
+      },
+      "canonical": "{\"controls\":\"\\u0000\\u000f\\b\\t\\n\\f\\r\",\"fixed\":0.000001,\"html\":\"<&>\",\"large\":1e+21,\"negativeZero\":0,\"rounded\":333333333.3333333,\"small\":1e-7,\"unicode\":\"  \"}",
+      "digest": "sha256:0d64cbe2a9b20213f2cc00c87bc96b02aad7f7f89bd8a26cd4e47d67deeddc69"
+    },
+    {
+      "name": "UTF16_key_order",
+      "input": {
+        "1": 6,
+        "": 1,
+        "😀": [
+          null,
+          true,
+          false,
+          {
+            "한": 2,
+            "a": 3
+          }
+        ],
+        "€": 4,
+        "\r": 5,
+        "ö": 7,
+        "דּ": 8
+      },
+      "canonical": "{\"\\r\":5,\"1\":6,\"ö\":7,\"€\":4,\"😀\":[null,true,false,{\"a\":3,\"한\":2}],\"\":1,\"דּ\":8}",
+      "digest": "sha256:f41a8f024c6cc591e1c2eab3611fc4d81ae44a5be69f23ace9e4a0dd782552b8"
+    }
+  ],
+  "prompts": [
+    {
+      "name": "text_merge_expand_and_render",
+      "tenantID": "tenant",
+      "projectID": "project",
+      "source": {
+        "schemaVersion": "prompt/v1",
+        "promptType": "text",
+        "templateSyntax": "mustache-strict/v1",
+        "snippets": {
+          "beta": {
+            "artifactURI": "artifact://tenant/projects/project/artifacts/prompt-snippet/s2/versions/v2",
+            "contentDigest": "sha256:163e7cf39c701be9ab749e6da4205d268b38544a924109e8f194428f164883b4"
+          },
+          "alpha": {
+            "artifactURI": "artifact://tenant/projects/project/artifacts/prompt-snippet/s1/versions/v1",
+            "contentDigest": "sha256:e09651eb54c5f93b98e84c991403533eeca466fa1ec4f15a1320df95ede97576"
+          }
+        },
+        "body": {
+          "template": "{{> beta}}\n{{> alpha}}\n\\\\d C:\\Windows\\Temp {\"example\":\"\\n\"}\n{{name}} {{flag}} {{amount}}\n{{lines}}"
+        },
+        "variablesSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "flag": {
+              "type": "boolean",
+              "default": true
+            },
+            "amount": {
+              "type": "number",
+              "default": 1e-7
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [
+                "first",
+                "second"
+              ]
+            }
+          }
+        }
+      },
+      "snippets": {
+        "beta": {
+          "schemaVersion": "prompt-snippet/v1",
+          "category": "guardrail",
+          "content": "Tail text"
+        },
+        "alpha": {
+          "schemaVersion": "prompt-snippet/v1",
+          "category": "format",
+          "content": "Static \\{{literal}} <&>"
+        }
+      },
+      "defaults": {
+        "name": "agent",
+        "amount": 1e+21
+      },
+      "runtime": {
+        "name": "{{other}}",
+        "flag": false
+      },
+      "compiledTemplate": "Tail text\nStatic \\{{literal}} <&>\n\\\\d C:\\Windows\\Temp {\"example\":\"\\n\"}\n{{name}} {{flag}} {{amount}}\n{{lines}}",
+      "renderedText": "Tail text\nStatic {{literal}} <&>\n\\\\d C:\\Windows\\Temp {\"example\":\"\\n\"}\n{{other}} false 1e+21\nfirst\nsecond",
+      "snippetURIs": [
+        "artifact://tenant/projects/project/artifacts/prompt-snippet/s1/versions/v1",
+        "artifact://tenant/projects/project/artifacts/prompt-snippet/s2/versions/v2"
+      ],
+      "contentDigest": "sha256:f6eecad11cdbab2c1c74f2757ea8622a7b195acc90cd5f38cf580a3f4deeaa3d",
+      "variablesDigest": "sha256:8caa9e78e23cb6e1dee1191c70666357500fbcd333c7c65ab37caa2b3df203ed"
+    },
+    {
+      "name": "chat_placeholder_and_output_schema",
+      "source": {
+        "schemaVersion": "prompt/v1",
+        "promptType": "chat",
+        "templateSyntax": "mustache-strict/v1",
+        "body": {
+          "messages": [
+            {
+              "role": "system",
+              "template": "Hi {{name}}"
+            },
+            {
+              "role": "placeholder",
+              "name": "optional",
+              "required": false
+            },
+            {
+              "role": "placeholder",
+              "name": "history",
+              "required": true
+            },
+            {
+              "role": "user",
+              "template": "Question {{question}}"
+            }
+          ]
+        },
+        "variablesSchema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "Ada"
+            },
+            "question": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "question"
+          ]
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "answer"
+          ]
+        }
+      },
+      "runtime": {
+        "question": "{{other}}"
+      },
+      "placeholders": {
+        "history": [
+          {
+            "role": "assistant",
+            "content": "Previous {{name}}"
+          }
+        ]
+      },
+      "renderedMessages": [
+        {
+          "role": "system",
+          "content": "Hi Ada"
+        },
+        {
+          "role": "assistant",
+          "content": "Previous {{name}}"
+        },
+        {
+          "role": "user",
+          "content": "Question {{other}}"
+        }
+      ],
+      "snippetURIs": [],
+      "compiledMessages": [
+        {
+          "role": "system",
+          "template": "Hi {{name}}"
+        },
+        {
+          "role": "placeholder",
+          "name": "optional",
+          "required": false
+        },
+        {
+          "role": "placeholder",
+          "name": "history",
+          "required": true
+        },
+        {
+          "role": "user",
+          "template": "Question {{question}}"
+        }
+      ],
+      "contentDigest": "sha256:d7aaae091a7c3b3b4515d12e41c1e4b6ba92448609e9ef3098af90800299600e",
+      "variablesDigest": "sha256:55e31bff1830ae8661fd2c083b77340696195b6c2e7eb8d1c09f55e0b772a620"
+    }
+  ]
+}

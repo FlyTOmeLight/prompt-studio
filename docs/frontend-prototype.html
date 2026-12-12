@@ -1,0 +1,2259 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Prompt Studio</title>
+<style>
+  :root {
+    --bg: #fafafa;
+    --surface: #ffffff;
+    --surface-subtle: #f4f4f5;
+    --border: #e4e4e7;
+    --border-strong: #d4d4d8;
+    --text: #18181b;
+    --text-2: #52525b;
+    --text-3: #71717a;
+    --ink: #18181b;
+    --ink-hover: #27272a;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --accent-border: #bfdbfe;
+    --violet: #7c3aed;
+    --violet-soft: #f5f3ff;
+    --violet-border: #ddd6fe;
+    --cyan: #0891b2;
+    --cyan-soft: #ecfeff;
+    --cyan-border: #a5f3fc;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --green-border: #a7f3d0;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --amber-border: #fde68a;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --red-border: #fecaca;
+    --radius: 10px;
+    --radius-sm: 7px;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .04);
+    --shadow: 0 8px 24px rgba(0, 0, 0, .08);
+    --shadow-lg: 0 20px 44px rgba(0, 0, 0, .14);
+    --font: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13.5px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  button, input, select, textarea { font-family: inherit; font-size: 13px; color: inherit; }
+  button { cursor: pointer; }
+  code, pre, .mono { font-family: var(--mono); }
+
+  /* Layout Shell */
+  .shell { display: flex; height: 100vh; overflow: hidden; }
+  .sidebar { width: 224px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 14px 12px; flex-shrink: 0; }
+  .ws-header { display: flex; align-items: center; gap: 10px; padding: 6px 8px 14px; border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+  .logo { width: 28px; height: 28px; border-radius: 8px; background: var(--ink); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; flex-shrink: 0; }
+  .ws-meta { min-width: 0; flex: 1; }
+  .ws-name { font-weight: 650; font-size: 13.5px; }
+  .ws-project { border: none; background: transparent; padding: 0; color: var(--text-3); font-size: 12px; cursor: pointer; outline: none; max-width: 100%; }
+
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; border: none; background: transparent; color: var(--text-2); font-weight: 500; font-size: 13.5px; text-align: left; transition: background .12s, color .12s; }
+  .nav-btn:hover { background: var(--surface-subtle); color: var(--text); }
+  .nav-btn.active { background: var(--surface-subtle); color: var(--text); font-weight: 600; }
+  .nav-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .nav-ico { width: 16px; text-align: center; opacity: .78; font-size: 14px; flex-shrink: 0; }
+  .nav-btn.active .nav-ico { opacity: 1; }
+  .sidebar-sec { font-size: 11px; color: var(--text-3); font-weight: 600; padding: 16px 10px 6px; letter-spacing: .02em; }
+  .sidebar-foot { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+  .role-box { display: flex; align-items: center; justify-content: space-between; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 12px; color: var(--text-2); }
+  .role-box select { border: none; background: transparent; font-weight: 600; font-size: 12px; color: var(--text); outline: none; cursor: pointer; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar { height: 54px; background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
+  .page-scroll { flex: 1; overflow-y: auto; padding: 20px 24px 36px; }
+
+  /* Controls */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font-weight: 500; font-size: 13px; transition: all .12s; white-space: nowrap; }
+  .btn:hover:not(:disabled) { background: var(--surface-subtle); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+  .btn-xs { height: 24px; padding: 0 8px; font-size: 12px; }
+  .btn-dark { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .btn-dark:hover:not(:disabled) { background: var(--ink-hover); }
+  .btn-blue { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-blue:hover:not(:disabled) { background: #1d4ed8; }
+  .btn-ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+  .btn-ghost:hover:not(:disabled) { background: var(--surface-subtle); color: var(--text); }
+  .btn-danger { background: var(--red); border-color: var(--red); color: #fff; }
+  .btn-danger-soft { background: var(--red-soft); border-color: var(--red-border); color: var(--red); }
+
+  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 550; white-space: nowrap; }
+  .pill-gray { background: var(--surface-subtle); color: var(--text-2); }
+  .pill-green { background: var(--green-soft); color: var(--green); }
+  .pill-blue { background: var(--accent-soft); color: var(--accent); }
+  .pill-cyan { background: var(--cyan-soft); color: var(--cyan); }
+  .pill-amber { background: var(--amber-soft); color: var(--amber); }
+  .pill-violet { background: var(--violet-soft); color: var(--violet); }
+  .pill-red { background: var(--red-soft); color: var(--red); }
+  .dot { width: 6px; height: 6px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+  .input, .select, .textarea { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 7px 10px; background: var(--surface); outline: none; transition: border-color .12s, box-shadow .12s; }
+  .input:focus, .select:focus, .textarea:focus { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(24, 24, 27, .07); }
+  .input-err { border-color: var(--red) !important; background: var(--red-soft); }
+
+  .seg { display: inline-flex; background: var(--surface-subtle); padding: 3px; border-radius: 8px; gap: 2px; }
+  .seg-btn { border: none; background: transparent; padding: 4px 11px; border-radius: 6px; font-size: 12.5px; font-weight: 500; color: var(--text-2); }
+  .seg-btn.active { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
+
+  /* Playground */
+  .pg-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(360px, 0.92fr); min-height: 0; overflow: hidden; }
+  .pg-left { display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--surface); min-height: 0; }
+  .pg-right { display: flex; flex-direction: column; background: var(--bg); min-height: 0; }
+  .pg-pane-scroll { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .pg-editor { width: 100%; min-height: 240px; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; font-family: var(--mono); font-size: 13px; line-height: 1.7; resize: vertical; background: #fcfcfd; outline: none; }
+  .pg-editor:focus { border-color: var(--ink); background: #fff; }
+  .chip-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .var-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px; font-size: 12px; font-family: var(--mono); background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); cursor: pointer; }
+  .snip-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px; font-size: 12px; background: var(--violet-soft); color: var(--violet); border: 1px solid var(--violet-border); cursor: pointer; }
+  .snip-chip.warn { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
+
+  .output-card { flex: 1; display: flex; flex-direction: column; min-height: 240px; }
+  .output-box { flex: 1; padding: 14px 16px; font-size: 13.5px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; overflow-y: auto; }
+  .output-box.dark-code { background: #18181b; color: #f4f4f5; font-family: var(--mono); font-size: 12.5px; border-radius: 0 0 9px 9px; }
+
+  /* Compare Mode */
+  .compare-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .compare-vars { background: var(--surface); border-bottom: 1px solid var(--border); padding: 10px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; flex-shrink: 0; }
+  .compare-cols { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; overflow: hidden; }
+  .compare-col { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 16px 20px; gap: 12px; background: var(--bg); }
+  .compare-col:first-child { border-right: 1px solid var(--border); }
+
+  /* 2-Pane Detail */
+  .detail-grid { flex: 1; display: grid; grid-template-columns: 252px minmax(0, 1fr); min-height: 0; overflow: hidden; }
+  .ver-sidebar { background: var(--surface); border-right: 1px solid var(--border); overflow-y: auto; padding: 12px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .ver-item { padding: 10px 11px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; transition: all .12s; }
+  .ver-item:hover { background: var(--bg); }
+  .ver-item.active { background: var(--surface-subtle); border-color: var(--border-strong); }
+  .ver-hover-act { display: none; margin-top: 7px; }
+  .ver-item:hover .ver-hover-act, .ver-item.active .ver-hover-act { display: flex; gap: 6px; }
+  .detail-main { overflow-y: auto; padding: 20px 26px 40px; display: flex; flex-direction: column; gap: 16px; }
+
+  .canary-bar { background: var(--amber-soft); border: 1px solid var(--amber-border); border-radius: 10px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .unknown-bar { background: var(--red-soft); border: 1px solid var(--red-border); border-radius: 10px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: #991b1b; }
+
+  /* Tables & Diff */
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 550; color: var(--text-3); padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  td { padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tr.row-click:hover td { background: var(--bg); cursor: pointer; }
+
+  .diff-box { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); font-family: var(--mono); font-size: 12.5px; }
+  .diff-side:first-child { border-right: 1px solid var(--border); }
+  .diff-title { padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--border); font-family: var(--font); font-size: 12px; font-weight: 600; display: flex; justify-content: space-between; }
+  .diff-ln { padding: 2px 12px; white-space: pre-wrap; line-height: 1.65; }
+  .diff-add { background: #ecfdf5; color: #065f46; }
+  .diff-del { background: #fef2f2; color: #991b1b; }
+
+  /* Chat cards */
+  .chat-card { border: 1px solid var(--border); border-radius: 9px; background: var(--surface); overflow: hidden; }
+  .chat-card.ph { border-style: dashed; border-color: var(--accent-border); background: #f8fbff; }
+  .chat-card-bar { padding: 6px 12px; background: var(--bg); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .chat-bubble { border: 1px solid var(--border); border-radius: 9px; padding: 10px 13px; margin-bottom: 8px; background: var(--surface); }
+
+  /* Modal & Toast */
+  .overlay { position: fixed; inset: 0; background: rgba(24, 24, 27, .42); display: none; align-items: center; justify-content: center; z-index: 60; padding: 20px; }
+  .overlay.open { display: flex; }
+  .modal { background: var(--surface); border-radius: 12px; width: 580px; max-width: 100%; max-height: 88vh; display: flex; flex-direction: column; box-shadow: var(--shadow-lg); overflow: hidden; }
+  .modal-lg { width: 740px; }
+  .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .modal-title { font-size: 15.5px; font-weight: 650; }
+  .modal-body { padding: 18px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+  .modal-foot { padding: 12px 20px; border-top: 1px solid var(--border); background: var(--bg); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+  .alert { padding: 11px 14px; border-radius: 9px; border: 1px solid; font-size: 13px; display: flex; flex-direction: column; gap: 5px; }
+  .alert-warn { background: var(--amber-soft); border-color: var(--amber-border); color: #92400e; }
+  .alert-red { background: var(--red-soft); border-color: var(--red-border); color: #991b1b; }
+  .alert-green { background: var(--green-soft); border-color: var(--green-border); color: #065f46; }
+  .alert-blue { background: var(--accent-soft); border-color: var(--accent-border); color: #1e40af; }
+
+  .toast-wrap { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 100; }
+  .toast { background: var(--ink); color: #fff; padding: 10px 15px; border-radius: 9px; font-size: 13px; box-shadow: var(--shadow); display: flex; align-items: center; gap: 8px; animation: pop .16s ease; }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Utils */
+  .row { display: flex; align-items: center; gap: 8px; }
+  .between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .col { display: flex; flex-direction: column; gap: 6px; }
+  .muted { color: var(--text-3); }
+  .small { font-size: 12.5px; }
+  .xs { font-size: 11.5px; }
+  .fw6 { font-weight: 600; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .opt-card { border: 1.5px solid var(--border); border-radius: 10px; padding: 12px 13px; cursor: pointer; transition: all .12s; }
+  .opt-card:hover { border-color: var(--border-strong); }
+  .opt-card.selected { border-color: var(--ink); background: var(--bg); }
+  .code-block { background: #18181b; color: #f4f4f5; border-radius: 9px; padding: 14px 16px; font-family: var(--mono); font-size: 12.5px; line-height: 1.65; overflow-x: auto; white-space: pre; margin: 0; }
+  .progress { height: 6px; background: var(--surface-subtle); border-radius: 999px; overflow: hidden; }
+  .progress-bar { height: 100%; background: var(--ink); border-radius: 999px; }
+  @media (max-width: 980px) {
+    .pg-body, .compare-cols, .detail-grid { grid-template-columns: 1fr; overflow-y: auto; }
+    .sidebar { width: 186px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- Clean 4-Item Sidebar -->
+  <aside class="sidebar">
+    <div class="ws-header">
+      <div class="logo">P</div>
+      <div class="ws-meta">
+        <div class="ws-name">Prompt Studio</div>
+        <select class="ws-project" id="projectSel" onchange="onSwitchProject()">
+          <option value="p_coding">Acme / Coding Agent ▾</option>
+          <option value="p_kefu">Acme / 智能客服 ▾</option>
+        </select>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-btn active" id="nav-playground" onclick="go('playground')">
+        <span class="nav-left"><span class="nav-ico">▶</span><span>Playground</span></span>
+      </button>
+      <button class="nav-btn" id="nav-prompts" onclick="go('prompts')">
+        <span class="nav-left"><span class="nav-ico">◈</span><span>Prompts</span></span>
+        <span class="pill pill-gray" id="cnt-prompts">2</span>
+      </button>
+      <button class="nav-btn" id="nav-snippets" onclick="go('snippets')">
+        <span class="nav-left"><span class="nav-ico">❖</span><span>公共片段</span></span>
+        <span class="pill pill-gray" id="cnt-snippets">3</span>
+      </button>
+      <button class="nav-btn" id="nav-evals" onclick="go('evals')">
+        <span class="nav-left"><span class="nav-ico">✦</span><span>评测与回放</span></span>
+      </button>
+    </nav>
+
+    <div class="sidebar-sec">最近打开</div>
+    <div class="nav" id="recentList"></div>
+
+    <div class="sidebar-foot">
+      <div class="role-box" title="切换角色以体验管理员生产保护与异常处理差异">
+        <span>当前角色</span>
+        <select id="roleSel" onchange="state.role=this.value;toast('已切换角色：'+(this.value==='manage'?'项目管理员':'普通研发'));render()">
+          <option value="manage">管理员</option>
+          <option value="write">普通研发</option>
+        </select>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Canvas -->
+  <main class="main" id="app"></main>
+</div>
+
+<!-- Modal -->
+<div class="overlay" id="modalBg" onclick="if(event.target===this) closeModal()">
+  <div class="modal" id="modalBox"></div>
+</div>
+<div class="toast-wrap" id="toasts"></div>
+<script>
+// ==================== Domain State (Aligned to Updated architecture.md, CONTEXT.md & m1.yaml) ====================
+const state = {
+  tenantId: 't_acme',
+  project: 'p_coding',
+  role: 'manage', // manage | write
+  page: 'playground', // playground | prompts | prompt-detail | snippets | evals
+  activePromptId: 'ast_coding',
+
+  // Playground
+  pgCompare: false,
+  pgRightView: 'output', // output | preview
+  pgModelA: 'Claude 4.5 Sonnet',
+  pgModelB: 'Claude 4.5 Sonnet',
+  pgCompareBaseVer: 12,
+  pgShowParams: false,
+  pgShowOutputSchema: false,
+  pgOutputA: null,
+  pgOutputB: null,
+  pgRunning: false,
+
+  // Prompt Detail
+  selectedVer: 13,
+  detailDiff: false,
+  detailTab: 'content', // content | metrics | history
+  detailShowExpanded: false,
+  promptSearch: '',
+  codeLang: 'go', // go | python
+
+  // Snippets
+  snippetScope: 'all', // all | project | tenant
+  activeSnippetId: 'snp_sec',
+  snippetSelectedVer: 'latest', // 'draft' | number
+  snippetDiff: false,
+  snippetTab: 'content', // content | dependents
+
+  // Evals & Replay
+  evalTab: 'replay', // replay | dataset | improver
+
+  snippets: [
+    {
+      id: 'snp_sec', scope: 'tenant', name: '企业安全与隐私红线', key: 'security_rules',
+      category: '安全规范', archived: false, latestVersion: 2,
+      contentDraft: '你必须严格遵守企业安全规范，严禁泄露任何密钥、内网拓扑、客户手机号或身份证号。',
+      versions: [
+        { number: 1, date: '11-18', commitMessage: '初版全公司安全红线', content: '你必须严格遵守企业安全规范，严禁泄露任何密钥、内网拓扑、客户手机号或身份证号。' },
+        { number: 2, date: '12-09', commitMessage: '补充禁止泄露未公开财务数据条款', content: '你必须严格遵守企业安全规范，严禁泄露任何密钥、内网拓扑、客户手机号、身份证号或内部未公开财务数据。' }
+      ]
+    },
+    {
+      id: 'snp_fmt', scope: 'project', name: '代码变更输出规范', key: 'output_format',
+      category: '输出格式', archived: false, latestVersion: 3,
+      contentDraft: '所有变更必须先给出修改文件清单，再给出代码 diff，最后列出已执行的验证命令。',
+      versions: [
+        { number: 2, date: '11-28', commitMessage: '要求先列文件清单再给 diff', content: '所有变更必须先给出修改文件清单，再给出代码 diff。' },
+        { number: 3, date: '12-04', commitMessage: '补充末尾列出验证命令要求', content: '所有变更必须先给出修改文件清单，再给出代码 diff，最后列出已执行的验证命令。' }
+      ]
+    },
+    {
+      id: 'snp_old', scope: 'project', name: '旧版回复语气规范', key: 'legacy_tone',
+      category: '语气风格', archived: true, latestVersion: 1,
+      contentDraft: '回答请保持简明扼要，优先使用中文列表。',
+      versions: [{ number: 1, date: '10-15', commitMessage: '初版语气规范', content: '回答请保持简明扼要，优先使用中文列表。' }]
+    }
+  ],
+
+  prompts: [
+    {
+      id: 'ast_coding', name: 'coding-assistant', promptType: 'text',
+      description: '代码研发 Agent 系统指令，规范代码修改与验证输出',
+      prodRequireAdmin: true, latestVersion: 13, updatedAt: '10 分钟前',
+      envs: { staging: 13, preview: 13, production: 12 },
+      canary: { active: true, agentName: 'Forge Coding Agent', baseVer: 12, canaryVer: 13, weight: 10 },
+      draft: {
+        baseVer: 13, savedText: '刚刚自动保存', dirty: false,
+        model: 'Claude 4.5 Sonnet', temperature: 0.2, maxTokens: 4096,
+        snippets: {
+          security_rules: { snippetId: 'snp_sec', version: 1 },
+          output_format:  { snippetId: 'snp_fmt', version: 3 }
+        },
+        template: '{{> security_rules}}\n\n你是 {{repo_name}} 项目的资深研发助手，使用 {{language}} 开发，默认基于 {{target_branch}} 分支协作。\n正则如 \\d+ 原样保留，字面花括号写法为 \\{{example}}。\n{{extra_rules}}\n\n## 输出要求\n{{> output_format}}',
+        vars: {
+          repo_name:     { type: 'string', required: true,  default: '' },
+          language:      { type: 'string', required: true,  default: 'go', enum: ['go', 'python', 'typescript'] },
+          target_branch: { type: 'string', required: true,  default: '' },
+          extra_rules:   { type: 'string', required: false, default: '' }
+        }
+      },
+      testInputs: {
+        repo_name: 'prompt-studio',
+        language: 'go',
+        target_branch: 'main',
+        extra_rules: '优先使用标准库；防二次解析验证 {{repo_name}}'
+      },
+      versions: [
+        {
+          number: 11, date: '12-03 14:20', author: 'Bob', commitMessage: '初版基础研发助手指令',
+          evalPass: '91%', evalCost: '$0.018',
+          snippets: { security_rules: { snippetId: 'snp_sec', version: 1 } },
+          template: '{{> security_rules}}\n\n你是 {{repo_name}} 项目的研发助手，目标语言为 {{language}}。',
+          vars: { repo_name: { type: 'string', required: true }, language: { type: 'string', required: true, enum: ['go','python','typescript'] } },
+          model: 'Claude 4.5 Sonnet', temperature: 0.2, maxTokens: 4096
+        },
+        {
+          number: 12, date: '12-08 16:15', author: 'Alice', commitMessage: '引入安全规范 v1 与代码输出规范 v3，增加可选 extra_rules',
+          evalPass: '94%', evalCost: '$0.019',
+          snippets: { security_rules: { snippetId: 'snp_sec', version: 1 }, output_format: { snippetId: 'snp_fmt', version: 3 } },
+          template: '{{> security_rules}}\n\n你是 {{repo_name}} 项目的资深研发助手，使用 {{language}} 开发。\n{{extra_rules}}\n\n## 输出要求\n{{> output_format}}',
+          vars: { repo_name: { type: 'string', required: true }, language: { type: 'string', required: true, enum: ['go','python','typescript'] }, extra_rules: { type: 'string', required: false, default: '' } },
+          model: 'Claude 4.5 Sonnet', temperature: 0.2, maxTokens: 4096
+        },
+        {
+          number: 13, date: '今天 01:42', author: 'Alice', commitMessage: '新增目标分支 target_branch 上下文，减少分支误判',
+          evalPass: '97%', evalCost: '$0.017',
+          snippets: { security_rules: { snippetId: 'snp_sec', version: 1 }, output_format: { snippetId: 'snp_fmt', version: 3 } },
+          template: '{{> security_rules}}\n\n你是 {{repo_name}} 项目的资深研发助手，使用 {{language}} 开发，默认基于 {{target_branch}} 分支协作。\n{{extra_rules}}\n\n## 输出要求\n{{> output_format}}',
+          vars: { repo_name: { type: 'string', required: true }, language: { type: 'string', required: true, enum: ['go','python','typescript'] }, target_branch: { type: 'string', required: true }, extra_rules: { type: 'string', required: false, default: '' } },
+          model: 'Claude 4.5 Sonnet', temperature: 0.2, maxTokens: 4096
+        }
+      ],
+      audits: [
+        { id: 'aud_903', time: '今天 01:52', actor: 'Alice', env: 'production', tag: '灰度', status: 'succeeded', text: '开启 Agent 灰度：Forge Coding Agent v13 分配 10% 新会话流量' },
+        { id: 'aud_902', time: '今天 01:45', actor: 'Alice', env: 'staging',    tag: '预发', status: 'succeeded', text: '将「预发」从 v12 更新到 v13（验证 target_branch 效果）' },
+        { id: 'aud_901', time: '12-08 16:30', actor: 'Bob',   env: 'production', tag: '生产', status: 'succeeded', text: '将「生产」从 v11 更新到 v12（统一输出格式）' }
+      ]
+    },
+    {
+      id: 'ast_kefu', name: 'support-chat', promptType: 'chat',
+      description: '非 Agent 轻量直调客服对话模板，带历史插槽与结构化 JSON 输出',
+      prodRequireAdmin: false, latestVersion: 4, updatedAt: '昨天',
+      envs: { staging: 4, preview: 4, production: 3 },
+      canary: null,
+      draft: {
+        baseVer: 4, savedText: '已同步', dirty: false,
+        model: 'GPT-5 Mini', temperature: 0.4, maxTokens: 1024,
+        snippets: { security_rules: { snippetId: 'snp_sec', version: 2 } },
+        messages: [
+          { role: 'system', text: '{{> security_rules}}\n\n你是 {{product}} 的官方客服助手，请识别用户意图并给出准确回复。' },
+          { role: 'placeholder', name: 'conversation_history', required: false },
+          { role: 'user', text: '用户等级：{{tier}}\n问题：{{question}}' }
+        ],
+        vars: {
+          product:  { type: 'string', required: true, default: 'Acme Cloud' },
+          tier:     { type: 'string', required: true, default: 'vip', enum: ['free', 'pro', 'vip'] },
+          question: { type: 'string', required: true, default: '' }
+        },
+        outputSchema: {
+          type: 'object',
+          required: ['intent', 'reply', 'needHuman'],
+          properties: {
+            intent: { type: 'string', enum: ['billing', 'technical', 'other'] },
+            reply: { type: 'string' },
+            needHuman: { type: 'boolean' }
+          }
+        }
+      },
+      testInputs: { product: 'Acme Cloud', tier: 'vip', question: '如何重置团队的 API Token？' },
+      versions: [
+        {
+          number: 3, date: '12-06 11:00', author: 'Carol', commitMessage: '正式上线版本，返回 intent + reply 结构', evalPass: '95%', evalCost: '$0.004',
+          snippets: { security_rules: { snippetId: 'snp_sec', version: 1 } },
+          messages: [
+            { role: 'system', text: '{{> security_rules}}\n\n你是 {{product}} 的客服助手。' },
+            { role: 'placeholder', name: 'conversation_history', required: false },
+            { role: 'user', text: '用户等级：{{tier}}\n问题：{{question}}' }
+          ],
+          vars: { product: { type: 'string', required: true, default: 'Acme Cloud' }, tier: { type: 'string', required: true, enum: ['free','pro','vip'] }, question: { type: 'string', required: true } },
+          outputSchema: { type: 'object', required: ['intent', 'reply'], properties: { intent: { type: 'string', enum: ['billing', 'technical', 'other'] }, reply: { type: 'string' } } },
+          model: 'GPT-5 Mini', temperature: 0.4, maxTokens: 1024
+        },
+        {
+          number: 4, date: '昨天 20:10', author: 'Carol', commitMessage: '升级安全规范至 v2，输出结构新增 needHuman 字段', evalPass: '98%', evalCost: '$0.004',
+          snippets: { security_rules: { snippetId: 'snp_sec', version: 2 } },
+          messages: [
+            { role: 'system', text: '{{> security_rules}}\n\n你是 {{product}} 的官方客服助手，请识别用户意图并给出准确回复。' },
+            { role: 'placeholder', name: 'conversation_history', required: false },
+            { role: 'user', text: '用户等级：{{tier}}\n问题：{{question}}' }
+          ],
+          vars: { product: { type: 'string', required: true, default: 'Acme Cloud' }, tier: { type: 'string', required: true, enum: ['free','pro','vip'] }, question: { type: 'string', required: true } },
+          outputSchema: { type: 'object', required: ['intent', 'reply', 'needHuman'], properties: { intent: { type: 'string', enum: ['billing', 'technical', 'other'] }, reply: { type: 'string' }, needHuman: { type: 'boolean' } } },
+          model: 'GPT-5 Mini', temperature: 0.4, maxTokens: 1024
+        }
+      ],
+      audits: [
+        { id: 'aud_502', time: '昨天 20:12', actor: 'Carol', env: 'staging',    tag: '预发', status: 'succeeded', text: '将「预发」从 v3 更新到 v4' },
+        { id: 'aud_501', time: '12-06 11:05', actor: 'Carol', env: 'production', tag: '生产', status: 'succeeded', text: '将「生产」更新到 v3' }
+      ]
+    }
+  ]
+};
+
+// ==================== Helpers (Aligned to pkg/promptspec rules) ====================
+const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const getPrompt = id => state.prompts.find(p => p.id === (id || state.activePromptId));
+const getSnippet = id => state.snippets.find(s => s.id === id);
+const isAdmin = () => state.role === 'manage';
+const envLabel = e => e === 'production' ? '生产' : e === 'preview' ? '预览' : '预发';
+
+function toast(msg) {
+  const wrap = document.getElementById('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+function openModal(html, lg = false) {
+  const box = document.getElementById('modalBox');
+  box.className = lg ? 'modal modal-lg' : 'modal';
+  box.innerHTML = html;
+  document.getElementById('modalBg').classList.add('open');
+}
+function closeModal() { document.getElementById('modalBg').classList.remove('open'); }
+function copyText(txt, tip) {
+  navigator.clipboard?.writeText(txt).catch(()=>{});
+  toast(tip || '已复制到剪贴板');
+}
+
+// Single-pass mustache-strict/v1 scanner: ONLY \{{ escapes to literal {{; all other backslashes preserved
+function parseTokens(text) {
+  const vars = [], snips = [];
+  const vSet = new Set(), sSet = new Set();
+  let i = 0;
+  while (i < (text || '').length) {
+    if (text.slice(i, i + 3) === '\\{{') { i += 3; continue; }
+    if (text[i] === '{' && text[i + 1] === '{') {
+      const end = text.indexOf('}}', i + 2);
+      if (end === -1) break;
+      const inner = text.slice(i + 2, end).trim();
+      if (inner.startsWith('>')) {
+        const k = inner.slice(1).trim();
+        if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && !sSet.has(k)) { sSet.add(k); snips.push(k); }
+      } else if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(inner)) {
+        if (!vSet.has(inner)) { vSet.add(inner); vars.push(inner); }
+      }
+      i = end + 2; continue;
+    }
+    i++;
+  }
+  return { vars, snips };
+}
+
+function getAllText(p, obj) {
+  return p.promptType === 'chat'
+    ? (obj.messages || []).filter(m => m.role !== 'placeholder').map(m => m.text || '').join('\n')
+    : (obj.template || '');
+}
+
+function syncAutoVars(p) {
+  const { vars } = parseTokens(getAllText(p, p.draft));
+  vars.forEach(v => {
+    if (!p.draft.vars[v]) p.draft.vars[v] = { type: 'string', required: true, default: '' };
+  });
+  return vars;
+}
+
+function expandSnippetText(text, snippetRefs) {
+  return (text || '').replace(/\{\{>\s*([A-Za-z_][A-Za-z0-9_]{0,63})\s*\}\}/g, (_, key) => {
+    const ref = snippetRefs?.[key];
+    const sn = ref ? getSnippet(ref.snippetId) : null;
+    const ver = sn ? (sn.versions.find(v => v.number === ref.version) || sn.versions[sn.versions.length - 1]) : null;
+    return ver ? ver.content : `[未找到片段: ${key}]`;
+  });
+}
+
+// Single-pass renderer: ONLY \{{ -> {{; never double-parses variable values; preserves \d+ etc.
+function renderText(text, snippetRefs, values, varDefs) {
+  const expanded = expandSnippetText(text, snippetRefs);
+  let out = '', i = 0;
+  while (i < expanded.length) {
+    if (expanded.slice(i, i + 3) === '\\{{') { out += '{{'; i += 3; continue; }
+    if (expanded[i] === '{' && expanded[i + 1] === '{') {
+      const end = expanded.indexOf('}}', i + 2);
+      if (end === -1) { out += expanded.slice(i); break; }
+      const k = expanded.slice(i + 2, end).trim();
+      const raw = values?.[k];
+      const def = varDefs?.[k]?.default;
+      out += (raw !== undefined && raw !== '') ? String(raw) : (def !== undefined ? String(def) : '');
+      i = end + 2; continue;
+    }
+    out += expanded[i++];
+  }
+  return out;
+}
+
+// Pre-switch compatibility preview (POST .../aliases/:alias/compatibility)
+function previewCompatibility(fromVer, toVer, promptType) {
+  if (!fromVer || !toVer) return { compatible: true, breakingChanges: [], warnings: [] };
+  const breakingChanges = [], warnings = [];
+  const fVars = fromVer.vars || {}, tVars = toVer.vars || {};
+  Object.entries(tVars).forEach(([k, def]) => {
+    if (def.required && !fVars[k]?.required) {
+      breakingChanges.push(`新增必填变量「${k}」，正在运行的旧服务未传此字段会导致报错`);
+    }
+    if (fVars[k] && fVars[k].type !== def.type) {
+      breakingChanges.push(`变量「${k}」类型发生变更（${fVars[k].type} → ${def.type}）`);
+    }
+  });
+  Object.keys(fVars).forEach(k => {
+    if (!tVars[k]) breakingChanges.push(`移除了原有变量「${k}」，若旧服务仍在传入会被拒绝`);
+  });
+  if (promptType === 'chat') {
+    const fPh = new Set((fromVer.messages || []).filter(m => m.role === 'placeholder').map(m => m.name));
+    const tPh = (toVer.messages || []).filter(m => m.role === 'placeholder');
+    tPh.forEach(m => { if (!fPh.has(m.name) && m.required) breakingChanges.push(`新增必填历史对话占位「${m.name}」`); });
+    fPh.forEach(n => { if (!tPh.find(m => m.name === n)) breakingChanges.push(`删除了原有历史对话占位「${n}」`); });
+    // Non-blocking warning for outputSchema change
+    if (JSON.stringify(fromVer.outputSchema || null) !== JSON.stringify(toVer.outputSchema || null)) {
+      warnings.push('结构化输出（outputSchema）较当前线上版本有变化，请确认业务代码解析兼容（不阻止上线）');
+    }
+  }
+  return { compatible: breakingChanges.length === 0, breakingChanges, warnings };
+}
+
+function hasUnknownAudit(p, env) {
+  return (p.audits || []).find(a => a.status === 'unknown' && (!env || a.env === env));
+}
+
+function go(page) { state.page = page; render(); }
+function onSwitchProject() {
+  state.project = document.getElementById('projectSel').value;
+  toast('已切换项目空间'); render();
+}
+function openInPlayground(promptId, verNum) {
+  state.activePromptId = promptId;
+  const p = getPrompt(promptId);
+  if (verNum) {
+    const v = p.versions.find(x => x.number === verNum);
+    if (v) {
+      p.draft.baseVer = v.number;
+      p.draft.snippets = JSON.parse(JSON.stringify(v.snippets || {}));
+      p.draft.vars = JSON.parse(JSON.stringify(v.vars || {}));
+      if (p.promptType === 'chat') {
+        p.draft.messages = JSON.parse(JSON.stringify(v.messages));
+        p.draft.outputSchema = v.outputSchema ? JSON.parse(JSON.stringify(v.outputSchema)) : null;
+      } else {
+        p.draft.template = v.template;
+      }
+      p.draft.savedText = `已载入 v${v.number}`;
+    }
+  }
+  state.pgOutputA = null; state.pgOutputB = null;
+  state.page = 'playground';
+  render();
+}
+function openPromptDetail(promptId) {
+  state.activePromptId = promptId;
+  const p = getPrompt(promptId);
+  state.selectedVer = p.latestVersion;
+  state.detailDiff = false;
+  state.page = 'prompt-detail';
+  render();
+}
+
+// ==================== View 1: Playground ====================
+function renderPlayground() {
+  const p = getPrompt();
+  const detectedVars = syncAutoVars(p);
+  const { snips: usedSnips } = parseTokens(getAllText(p, p.draft));
+  const missingInputs = detectedVars.filter(v => p.draft.vars[v]?.required && !(p.testInputs[v] || p.draft.vars[v]?.default));
+
+  return `
+  <header class="topbar">
+    <div class="row">
+      <select class="select" style="font-weight:600;height:34px;padding:0 10px;" onchange="state.activePromptId=this.value;state.pgOutputA=null;state.pgOutputB=null;render()">
+        ${state.prompts.map(x => `<option value="${x.id}" ${x.id===p.id?'selected':''}>${esc(x.name)} · ${x.promptType==='text'?'Text (Agent)':'Chat (直调)'}</option>`).join('')}
+      </select>
+      <span class="pill pill-gray">基于 v${p.draft.baseVer}</span>
+      <span class="xs muted">${esc(p.draft.savedText)}</span>
+    </div>
+    <div class="row">
+      <button class="btn btn-sm ${state.pgCompare?'btn-dark':''}" onclick="toggleCompare()">
+        ${state.pgCompare ? '✕ 退出对比' : '+ 添加对比'}
+      </button>
+      <button class="btn btn-sm" onclick="openPromptDetail('${p.id}')">版本与上线</button>
+      <button class="btn btn-sm btn-dark" onclick="openSaveVersionModal()">保存为新版本</button>
+    </div>
+  </header>
+
+  ${state.pgCompare ? renderComparePlayground(p, detectedVars) : `
+  <div class="pg-body">
+    <!-- Left: Clean Prompt Editor -->
+    <div class="pg-left">
+      <div class="between" style="padding:10px 20px;border-bottom:1px solid var(--border);">
+        <div class="row">
+          <select class="select" style="height:30px;padding:0 9px;font-size:12.5px;" onchange="state.pgModelA=this.value;render()">
+            ${['Claude 4.5 Sonnet','GPT-5','Gemini 4 Pro','GPT-5 Mini'].map(m=>`<option ${state.pgModelA===m?'selected':''}>${m}</option>`).join('')}
+          </select>
+          <button class="btn btn-xs btn-ghost" onclick="state.pgShowParams=!state.pgShowParams;render()">⚙ 参数</button>
+        </div>
+        <div class="row">
+          <button class="btn btn-xs" style="color:var(--violet);border-color:var(--violet-border);background:var(--violet-soft);" onclick="openInsertSnippetModal()">+ 插入公共片段</button>
+          ${p.promptType==='chat' ? `<button class="btn btn-xs" onclick="addPgMsg('user')">+ 消息</button><button class="btn btn-xs" onclick="addPgMsg('placeholder')">+ 历史占位</button>` : ''}
+        </div>
+      </div>
+
+      ${state.pgShowParams ? `
+      <div class="col" style="padding:10px 20px;background:var(--bg);border-bottom:1px solid var(--border);gap:6px;">
+        <div class="row" style="gap:16px;">
+          <label class="row xs muted">Temperature <input class="input" style="width:68px;padding:3px 7px;" type="number" step="0.1" value="${p.draft.temperature}" onchange="getPrompt().draft.temperature=+this.value" /></label>
+          <label class="row xs muted">Max Tokens <input class="input" style="width:82px;padding:3px 7px;" type="number" value="${p.draft.maxTokens}" onchange="getPrompt().draft.maxTokens=+this.value" /></label>
+        </div>
+        ${p.promptType==='text' ? `<div class="xs muted">说明：此处推荐参数仅用于 Playground 调试，Agent 线上运行以 Agent 自身模型配置为准。</div>` : ''}
+      </div>` : ''}
+
+      <div class="pg-pane-scroll">
+        ${p.promptType === 'text' ? `
+          <div class="col" style="gap:8px;">
+            <div class="between">
+              <span class="xs fw6 muted">系统提示词（Text）</span>
+              <span class="xs muted">输入 <code>{{变量名}}</code> 自动生成右侧输入框 · <code>\\{{</code> 输出字面花括号</span>
+            </div>
+            <textarea id="pgMainEditor" class="pg-editor" oninput="onEditPromptText(this.value)">${esc(p.draft.template)}</textarea>
+          </div>
+        ` : `
+          <div class="col" style="gap:10px;">
+            ${p.draft.messages.map((m, idx) => m.role === 'placeholder' ? `
+              <div class="chat-card ph">
+                <div class="chat-card-bar">
+                  <div class="row">
+                    <span class="pill pill-blue">历史对话占位</span>
+                    <input class="input mono" style="height:26px;padding:2px 8px;width:180px;font-size:12px;" value="${esc(m.name)}" oninput="getPrompt().draft.messages[${idx}].name=this.value" />
+                    <label class="row xs muted" style="cursor:pointer;"><input type="checkbox" ${m.required?'checked':''} onchange="getPrompt().draft.messages[${idx}].required=this.checked" /> 必填</label>
+                  </div>
+                  <button class="btn btn-xs btn-ghost" onclick="getPrompt().draft.messages.splice(${idx},1);render()">移除</button>
+                </div>
+                <div style="padding:8px 12px;" class="xs muted">业务直调时由 SDK 自动把用户历史消息插入此位置</div>
+              </div>
+            ` : `
+              <div class="chat-card">
+                <div class="chat-card-bar">
+                  <select class="select" style="height:26px;padding:0 8px;font-size:12px;" onchange="getPrompt().draft.messages[${idx}].role=this.value;render()">
+                    ${['system','user','assistant'].map(r=>`<option value="${r}" ${m.role===r?'selected':''}>${r==='system'?'System 系统':r==='user'?'User 用户':'Assistant 助手'}</option>`).join('')}
+                  </select>
+                  <button class="btn btn-xs btn-ghost" onclick="getPrompt().draft.messages.splice(${idx},1);render()">删除</button>
+                </div>
+                <textarea class="pg-editor" style="min-height:86px;border:none;border-radius:0;" oninput="onEditChatMsg(${idx}, this.value)">${esc(m.text)}</textarea>
+              </div>
+            `).join('')}
+
+            <!-- Optional Structured Output Schema (chat only) -->
+            <div class="card" style="padding:11px 14px;background:var(--bg);">
+              <div class="between">
+                <div class="row">
+                  <span class="xs fw6">结构化输出（Output Schema）</span>
+                  <span class="pill ${p.draft.outputSchema?'pill-green':'pill-gray'}">${p.draft.outputSchema?'已开启 · JSON':'未开启'}</span>
+                </div>
+                <button class="btn btn-xs" onclick="state.pgShowOutputSchema=!state.pgShowOutputSchema;render()">${state.pgShowOutputSchema?'收起':'配置'}</button>
+              </div>
+              ${state.pgShowOutputSchema ? `
+                <div class="col" style="margin-top:10px;gap:8px;">
+                  <div class="xs muted">仅 Chat 类型支持，用于业务调用模型时透传 <code>response_format</code> 约束输出结构。</div>
+                  <textarea class="pg-editor" style="min-height:110px;font-size:12px;" oninput="onEditOutputSchema(this.value)">${esc(p.draft.outputSchema ? JSON.stringify(p.draft.outputSchema, null, 2) : '')}</textarea>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `}
+
+        <!-- Auto-detected Variables Chips -->
+        <div class="col" style="gap:6px;">
+          <span class="xs fw6 muted">已识别变量（点击调整必填、枚举或默认值）</span>
+          <div class="chip-bar">
+            ${detectedVars.length ? detectedVars.map(v => {
+              const def = p.draft.vars[v] || {};
+              return `<span class="var-chip" onclick="openVarConfigModal('${esc(v)}')">{{${esc(v)}}} ${def.required?'<span style="color:var(--red)">*</span>':''}</span>`;
+            }).join('') : `<span class="xs muted">正文中暂未包含变量</span>`}
+          </div>
+        </div>
+
+        <!-- Referenced Snippets Chips -->
+        ${usedSnips.length ? `
+        <div class="col" style="gap:6px;">
+          <span class="xs fw6 muted">引用的公共片段（自动锁定不可变版本，点击查看或升级）</span>
+          <div class="chip-bar">
+            ${usedSnips.map(k => {
+              const ref = p.draft.snippets?.[k];
+              const sn = ref ? getSnippet(ref.snippetId) : null;
+              const hasNew = sn && !sn.archived && sn.latestVersion > ref.version;
+              const bad = !sn || sn.archived;
+              return `<span class="snip-chip ${bad?'warn':''}" onclick="openSnippetChipModal('${esc(k)}')">
+                ❖ ${sn ? esc(sn.name) : esc(k)} · v${ref?.version || '?'}
+                ${hasNew ? `<span class="pill pill-blue" style="padding:0 5px;font-size:10.5px;">有 v${sn.latestVersion}</span>` : ''}
+                ${sn?.archived ? '<span class="pill pill-red" style="padding:0 5px;font-size:10.5px;">已归档</span>' : ''}
+              </span>`;
+            }).join('')}
+          </div>
+        </div>` : ''}
+      </div>
+    </div>
+
+    <!-- Right: Test Variables + Live Run / Full Preview -->
+    <div class="pg-right">
+      <div class="pg-pane-scroll">
+        <div class="card" style="padding:14px 16px;">
+          <div class="between" style="margin-bottom:10px;">
+            <span class="fw6 small">测试变量</span>
+            <span class="xs muted">${detectedVars.length} 个变量</span>
+          </div>
+          <div class="col" style="gap:9px;">
+            ${detectedVars.map(v => {
+              const def = p.draft.vars[v] || {};
+              const val = p.testInputs[v] ?? '';
+              const isMissing = def.required && !val && !def.default;
+              return `
+              <div class="col" style="gap:3px;">
+                <div class="between">
+                  <label class="xs fw6 mono">${esc(v)} ${def.required?'<span style="color:var(--red)">*</span>':''}</label>
+                  ${def.default ? `<span class="xs muted">默认：${esc(def.default)}</span>` : ''}
+                </div>
+                ${def.enum ? `
+                  <select class="select" style="height:32px;padding:0 8px;" onchange="getPrompt().testInputs['${esc(v)}']=this.value;render()">
+                    ${def.enum.map(o => `<option value="${esc(o)}" ${val===o?'selected':''}>${esc(o)}</option>`).join('')}
+                  </select>
+                ` : `
+                  <input class="input ${isMissing?'input-err':''}" style="height:32px;" value="${esc(val)}" placeholder="${def.default?'默认：'+esc(def.default):'输入测试值...'}" oninput="getPrompt().testInputs['${esc(v)}']=this.value;render()" />
+                `}
+              </div>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="card output-card">
+          <div class="between" style="padding:10px 14px;border-bottom:1px solid var(--border);">
+            <div class="seg">
+              <button class="seg-btn ${state.pgRightView==='output'?'active':''}" onclick="state.pgRightView='output';render()">模型回复</button>
+              <button class="seg-btn ${state.pgRightView==='preview'?'active':''}" onclick="state.pgRightView='preview';render()">完整提示词预览</button>
+            </div>
+            <button class="btn btn-sm btn-blue" ${missingInputs.length || state.pgRunning ? 'disabled' : ''} onclick="runPlayground()">
+              ${state.pgRunning ? '生成中…' : '▶ 运行 (⌘↵)'}
+            </button>
+          </div>
+          ${state.pgRightView === 'preview' ? renderFullPromptPreview(p, missingInputs) : `
+            <div class="output-box">
+              ${missingInputs.length ? `
+                <div class="alert alert-warn">请先填写必填变量：<b>${missingInputs.join('、')}</b></div>
+              ` : state.pgOutputA ? `
+                <div class="between xs muted" style="margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border);">
+                  <span>${esc(state.pgModelA)} ${p.promptType==='chat' && p.draft.outputSchema ? '· <span class="pill pill-green">JSON 结构化输出</span>' : ''}</span>
+                  <span class="mono">${state.pgOutputA.meta}</span>
+                </div>
+                <div class="${p.promptType==='chat' && p.draft.outputSchema ? 'mono small' : ''}">${esc(state.pgOutputA.text)}</div>
+              ` : `
+                <div style="text-align:center;padding:48px 16px;" class="muted">
+                  <div style="font-size:14px;color:var(--text-2);font-weight:500;margin-bottom:4px;">点击右上角「▶ 运行」测试当前 Prompt</div>
+                  <div class="xs">切换到「完整提示词预览」可零费用查看展开公共片段与变量替换后的真实文本</div>
+                </div>
+              `}
+            </div>
+          `}
+        </div>
+      </div>
+    </div>
+  </div>`}
+  `;
+}
+
+function renderFullPromptPreview(p, missingInputs) {
+  if (missingInputs.length) {
+    return `<div class="output-box"><div class="alert alert-warn">缺少必填变量 <b>${missingInputs.join('、')}</b>，填完后即可预览完整提示词。</div></div>`;
+  }
+  if (p.promptType === 'text') {
+    const finalTxt = renderText(p.draft.template, p.draft.snippets, p.testInputs, p.draft.vars);
+    const estTok = Math.max(1, Math.round(finalTxt.length / 2.2));
+    return `
+      <div class="between xs muted" style="padding:7px 14px;background:var(--bg);border-bottom:1px solid var(--border);">
+        <span>已展开全部公共片段并单遍填充变量（仅 \\{{ 转义，\\d+ 等反斜杠原样保留）</span>
+        <span class="mono">约 ${estTok} tokens</span>
+      </div>
+      <div class="output-box dark-code">${esc(finalTxt)}</div>`;
+  }
+  const bubbles = [];
+  p.draft.messages.forEach(m => {
+    if (m.role === 'placeholder') {
+      bubbles.push({ role: '历史对话示例 (' + m.name + ')', text: '用户：你好，我在控制台找不到密钥入口\n助手：您好！请问需要重置哪类凭据？', isPh: true });
+    } else {
+      bubbles.push({ role: m.role, text: renderText(m.text, p.draft.snippets, p.testInputs, p.draft.vars) });
+    }
+  });
+  return `<div class="output-box">
+    ${bubbles.map(b => `
+      <div class="chat-bubble" style="${b.isPh?'border-style:dashed;background:#f8fbff;':''}">
+        <div class="xs fw6 muted" style="margin-bottom:4px;text-transform:uppercase;">${esc(b.role)}</div>
+        <div style="white-space:pre-wrap;">${esc(b.text)}</div>
+      </div>
+    `).join('')}
+    ${p.draft.outputSchema ? `<div class="xs muted" style="margin-top:8px;">附带 <b>Output Schema</b>（已透传，用于绑定模型 <code>response_format</code>）</div>` : ''}
+  </div>`;
+}
+
+function renderComparePlayground(p, detectedVars) {
+  const baseV = p.versions.find(v => v.number === state.pgCompareBaseVer) || p.versions[0];
+  const baseText = p.promptType === 'text' ? (baseV?.template || '') : (baseV?.messages?.map(m=>`[${m.role}] ${m.text||m.name}`).join('\n') || '');
+  const curText = p.promptType === 'text' ? p.draft.template : p.draft.messages.map(m=>`[${m.role}] ${m.text||m.name}`).join('\n');
+
+  return `
+  <div class="compare-wrap">
+    <div class="compare-vars">
+      <span class="xs fw6 muted">共享测试变量：</span>
+      ${detectedVars.map(v => `
+        <label class="row xs">
+          <span class="mono muted">${esc(v)}</span>
+          <input class="input" style="height:28px;width:130px;padding:2px 8px;font-size:12px;" value="${esc(p.testInputs[v]??'')}" oninput="getPrompt().testInputs['${esc(v)}']=this.value" />
+        </label>
+      `).join('')}
+      <button class="btn btn-sm btn-blue" style="margin-left:auto;" ${state.pgRunning?'disabled':''} onclick="runPlayground(true)">
+        ${state.pgRunning ? '对比运行中…' : '▶ 全部运行对比'}
+      </button>
+    </div>
+
+    <div class="compare-cols">
+      <div class="compare-col">
+        <div class="between">
+          <div class="row">
+            <span class="pill pill-green">基准列 A</span>
+            <select class="select" style="height:28px;padding:0 8px;font-size:12px;" onchange="state.pgCompareBaseVer=+this.value;render()">
+              ${p.versions.map(v => `<option value="${v.number}" ${v.number===state.pgCompareBaseVer?'selected':''}>v${v.number} ${p.envs.production===v.number?'(当前生产)':''}</option>`).join('')}
+            </select>
+          </div>
+          <select class="select" style="height:28px;padding:0 8px;font-size:12px;" onchange="state.pgModelA=this.value">
+            ${['Claude 4.5 Sonnet','GPT-5','Gemini 4 Pro'].map(m=>`<option ${state.pgModelA===m?'selected':''}>${m}</option>`).join('')}
+          </select>
+        </div>
+        <textarea class="pg-editor" style="min-height:150px;background:#f8fafc;" readonly>${esc(baseText)}</textarea>
+        <div class="card" style="padding:14px;flex:1;">
+          <div class="between xs muted" style="margin-bottom:8px;">
+            <span class="fw6">输出 A · v${baseV?.number}</span>
+            <span class="mono">${state.pgOutputA ? state.pgOutputA.meta : '待运行'}</span>
+          </div>
+          <div style="white-space:pre-wrap;font-size:13px;">${state.pgOutputA ? esc(state.pgOutputA.text) : '<span class="muted">点击右上角「▶ 全部运行对比」同时跑两列</span>'}</div>
+        </div>
+      </div>
+
+      <div class="compare-col">
+        <div class="between">
+          <span class="pill pill-blue">候选列 B · 当前草稿</span>
+          <select class="select" style="height:28px;padding:0 8px;font-size:12px;" onchange="state.pgModelB=this.value">
+            ${['Claude 4.5 Sonnet','GPT-5','Gemini 4 Pro'].map(m=>`<option ${state.pgModelB===m?'selected':''}>${m}</option>`).join('')}
+          </select>
+        </div>
+        <textarea class="pg-editor" style="min-height:150px;" oninput="onEditPromptText(this.value)">${esc(curText)}</textarea>
+        <div class="card" style="padding:14px;flex:1;border-color:var(--green-border);">
+          <div class="between xs muted" style="margin-bottom:8px;">
+            <span class="fw6">输出 B · 当前草稿</span>
+            <span class="mono" style="color:var(--green);">${state.pgOutputB ? state.pgOutputB.meta : '待运行'}</span>
+          </div>
+          <div style="white-space:pre-wrap;font-size:13px;">${state.pgOutputB ? esc(state.pgOutputB.text) : '<span class="muted">点击右上角「▶ 全部运行对比」查看对比结果</span>'}</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function toggleCompare() {
+  const p = getPrompt();
+  state.pgCompare = !state.pgCompare;
+  state.pgCompareBaseVer = p.envs.production || p.versions[0]?.number;
+  state.pgOutputA = null; state.pgOutputB = null;
+  render();
+}
+function onEditPromptText(val) {
+  const p = getPrompt();
+  if (p.promptType === 'text') p.draft.template = val;
+  p.draft.dirty = true; p.draft.savedText = '自动保存中…';
+  clearTimeout(window._saveT);
+  window._saveT = setTimeout(() => { p.draft.savedText = '刚刚自动保存'; p.draft.dirty = false; render(); }, 700);
+}
+function onEditChatMsg(idx, val) {
+  const p = getPrompt(); p.draft.messages[idx].text = val; p.draft.savedText = '刚刚自动保存';
+}
+function onEditOutputSchema(val) {
+  const p = getPrompt();
+  if (!val.trim()) { p.draft.outputSchema = null; return; }
+  try { p.draft.outputSchema = JSON.parse(val); } catch {}
+}
+function addPgMsg(role) {
+  const p = getPrompt();
+  p.draft.messages.push(role === 'placeholder' ? { role: 'placeholder', name: 'extra_history', required: false } : { role, text: '' });
+  render();
+}
+
+function runPlayground(isCompare = false) {
+  const p = getPrompt();
+  state.pgRunning = true; state.pgRightView = 'output'; render();
+  const repo = p.testInputs.repo_name || 'prompt-studio';
+  const branch = p.testInputs.target_branch || 'main';
+  const textOld = p.promptType === 'text'
+    ? `我将为你修改 ${repo} 的接口逻辑：\n1. 更新参数校验\n2. 补充测试\n\n（未识别目标分支，且未按规范先给出修改文件清单。）`
+    : JSON.stringify({ intent: 'technical', reply: '您可以在团队设置中重置 API Token。' }, null, 2);
+  const textNew = p.promptType === 'text'
+    ? `### 修改文件清单（基于 ${branch} 分支）\n- internal/handler/prompt.go\n- internal/handler/prompt_test.go\n\n### 代码 Diff\n\`\`\`diff\n- func Handle(req Request) error\n+ func Handle(ctx context.Context, req Request) error\n\`\`\`\n\n### 已执行验证\n- \`go test ./internal/handler/...\` 全部通过（0.42s）`
+    : JSON.stringify({
+        intent: 'technical',
+        reply: `您好！请进入「团队设置 → API 凭据」找到目标 Token 点击轮换重置；旧密钥将在 10 分钟后自动失效。出于安全规范，请勿在工单或群聊中粘贴明文密钥。`,
+        needHuman: false
+      }, null, 2);
+
+  setTimeout(() => {
+    state.pgRunning = false;
+    if (isCompare) {
+      state.pgOutputA = { text: textOld, meta: '1.48s · 840 tok · $0.019' };
+      state.pgOutputB = { text: textNew, meta: '1.16s · 742 tok · $0.016 (-15%)' };
+    } else {
+      state.pgOutputA = { text: textNew, meta: '1.16s · 742 tok · $0.016' };
+    }
+    render();
+  }, 480);
+}
+
+// Playground Modals
+function openVarConfigModal(varName) {
+  const def = getPrompt().draft.vars[varName] || { type: 'string', required: true, default: '' };
+  openModal(`
+    <div class="modal-head"><div class="modal-title">变量设置：<span class="mono">{{${esc(varName)}}}</span></div><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="col">
+        <label class="xs fw6 muted">数据类型</label>
+        <select id="vc_type" class="select">
+          ${['string','integer','number','boolean','array'].map(t => `<option value="${t}" ${def.type===t?'selected':''}>${t==='string'?'文本 (string)':t==='integer'?'整数 (integer)':t==='number'?'数字 (number)':t==='boolean'?'布尔 (boolean)':'文本列表 (array of string)'}</option>`).join('')}
+        </select>
+      </div>
+      <div class="col">
+        <label class="xs fw6 muted">默认值（可选）</label>
+        <input id="vc_def" class="input" value="${esc(def.default ?? '')}" placeholder="调用方未传此变量时自动填充" />
+      </div>
+      <div class="col">
+        <label class="xs fw6 muted">限定可选值（逗号分隔，留空不限制）</label>
+        <input id="vc_enum" class="input" value="${esc((def.enum || []).join(', '))}" placeholder="例如：go, python, typescript" />
+      </div>
+      <label class="row small" style="cursor:pointer;">
+        <input type="checkbox" id="vc_req" ${def.required?'checked':''} />
+        <span>设为必填项（调用方漏传时直接拦截报错）</span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <span class="xs muted">保存版本时自动校验变量规则</span>
+      <div class="row">
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-dark" onclick="saveVarConfig('${esc(varName)}')">保存</button>
+      </div>
+    </div>
+  `);
+}
+function saveVarConfig(k) {
+  const def = getPrompt().draft.vars[k];
+  def.type = document.getElementById('vc_type').value;
+  def.default = document.getElementById('vc_def').value;
+  def.required = document.getElementById('vc_req').checked;
+  const en = document.getElementById('vc_enum').value.split(',').map(x=>x.trim()).filter(Boolean);
+  if (en.length) def.enum = en; else delete def.enum;
+  closeModal(); toast(`已更新变量 {{${k}}} 规则`); render();
+}
+
+function openInsertSnippetModal() {
+  const avail = state.snippets.filter(s => !s.archived);
+  openModal(`
+    <div class="modal-head"><div class="modal-title">插入公共片段</div><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="xs muted">仅可引用同租户共享或本项目片段；插入后自动锁定当前不可变版本，不影响已上线 Prompt。</div>
+      ${avail.map(s => `
+        <div class="opt-card" onclick="doInsertSnippet('${s.id}')">
+          <div class="between">
+            <div class="row">
+              <span class="fw6">${esc(s.name)}</span>
+              <span class="pill ${s.scope==='tenant'?'pill-violet':'pill-gray'}">${s.scope==='tenant'?'公司共享':'项目共享'}</span>
+              <span class="xs mono muted">v${s.latestVersion}</span>
+            </div>
+            <span class="btn btn-xs btn-dark">插入</span>
+          </div>
+          <div class="xs muted" style="margin-top:6px;">${esc(s.versions[s.versions.length-1].content)}</div>
+        </div>
+      `).join('')}
+    </div>
+  `);
+}
+function doInsertSnippet(snipId) {
+  const p = getPrompt(), s = getSnippet(snipId);
+  p.draft.snippets[s.key] = { snippetId: s.id, version: s.latestVersion };
+  const tag = `{{> ${s.key}}}`;
+  if (p.promptType === 'text') p.draft.template += '\n' + tag;
+  else p.draft.messages[0].text += '\n' + tag;
+  closeModal(); toast(`已插入「${s.name}」(v${s.latestVersion})`); render();
+}
+
+function openSnippetChipModal(key) {
+  const ref = getPrompt().draft.snippets?.[key];
+  const sn = ref ? getSnippet(ref.snippetId) : null;
+  if (!sn) { toast('未找到该片段'); return; }
+  const curV = sn.versions.find(v => v.number === ref.version) || sn.versions[sn.versions.length - 1];
+  const hasNew = !sn.archived && sn.latestVersion > ref.version;
+  openModal(`
+    <div class="modal-head"><div class="modal-title">❖ ${esc(sn.name)}（当前锁定 v${curV.number}）</div><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      ${sn.archived ? `<div class="alert alert-red">该片段已归档（不可逆），新版本无法继续引用，请从正文中移除或替换。</div>` : ''}
+      ${hasNew ? `<div class="alert alert-blue">该片段已有更新版本 <b>v${sn.latestVersion}</b>（${esc(sn.versions[sn.versions.length-1].commitMessage)}），可一键升级。</div>` : ''}
+      <div class="code-block" style="background:var(--bg);color:var(--text);border:1px solid var(--border);white-space:pre-wrap;">${esc(curV.content)}</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-sm" onclick="closeModal();openSnippetDetail('${sn.id}', ${curV.number})">查看片段与版本历史</button>
+      <div class="row">
+        ${hasNew ? `<button class="btn btn-sm btn-dark" onclick="getPrompt().draft.snippets['${esc(key)}'].version=${sn.latestVersion};closeModal();toast('已升级到 v${sn.latestVersion}');render()">升级到 v${sn.latestVersion}</button>` : ''}
+        <button class="btn btn-sm" onclick="closeModal()">关闭</button>
+      </div>
+    </div>
+  `);
+}
+
+function openSaveVersionModal() {
+  const p = getPrompt();
+  const { snips } = parseTokens(getAllText(p, p.draft));
+  const problems = [];
+  snips.forEach(k => {
+    const ref = p.draft.snippets?.[k];
+    const sn = ref ? getSnippet(ref.snippetId) : null;
+    if (!sn) problems.push(`正文引用了不存在的片段「${k}」`);
+    else if (sn.archived) problems.push(`引用的片段「${sn.name}」已归档，请移除或替换后再保存`);
+  });
+
+  openModal(`
+    <div class="modal-head"><div class="modal-title">保存为新版本 v${p.latestVersion + 1}</div><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      ${problems.length ? `
+        <div class="alert alert-red">
+          <b>发版校验发现问题</b>
+          ${problems.map(x => `<div>• ${esc(x)}</div>`).join('')}
+        </div>
+      ` : `
+        <div class="col">
+          <label class="xs fw6 muted">本次版本改动说明（commitMessage，可选）</label>
+          <input id="sv_note" class="input" placeholder="例如：优化输出结构、补充边界说明..." />
+        </div>
+        <div class="xs muted">保存后将展开并锁定全部公共片段生成只读版本，不会立即影响线上生产流量。</div>
+      `}
+    </div>
+    <div class="modal-foot">
+      <span></span>
+      <div class="row">
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-dark" ${problems.length?'disabled':''} onclick="confirmSaveVersion()">确认保存 v${p.latestVersion + 1}</button>
+      </div>
+    </div>
+  `);
+}
+
+function confirmSaveVersion() {
+  const p = getPrompt();
+  const next = p.latestVersion + 1;
+  const commitMessage = document.getElementById('sv_note').value.trim() || '迭代更新';
+  const vObj = {
+    number: next, date: '刚刚', author: '你', commitMessage, evalPass: null, evalCost: null,
+    snippets: JSON.parse(JSON.stringify(p.draft.snippets || {})),
+    vars: JSON.parse(JSON.stringify(p.draft.vars || {})),
+    model: state.pgModelA, temperature: p.draft.temperature, maxTokens: p.draft.maxTokens
+  };
+  if (p.promptType === 'chat') {
+    vObj.messages = JSON.parse(JSON.stringify(p.draft.messages));
+    vObj.outputSchema = p.draft.outputSchema ? JSON.parse(JSON.stringify(p.draft.outputSchema)) : null;
+  } else {
+    vObj.template = p.draft.template;
+  }
+  p.versions.push(vObj);
+  p.latestVersion = next;
+  p.draft.baseVer = next;
+  p.draft.savedText = `已发布为 v${next}`;
+  p.updatedAt = '刚刚';
+  state.selectedVer = next;
+  closeModal();
+  openModal(`
+    <div class="modal-head"><div class="modal-title">✓ 已保存新版本 v${next}</div><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="small">不可变版本 <b>v${next}</b> 已编译存档。接下来你可以：</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal();render()">留在 Playground 继续调</button>
+      <div class="row">
+        <button class="btn" onclick="closeModal();openPromptDetail('${p.id}')">查看版本页</button>
+        <button class="btn btn-dark" onclick="closeModal();openPromptDetail('${p.id}');openDeployModal(${next},'production')">上线到环境 →</button>
+      </div>
+    </div>
+  `);
+}
+// ==================== View 2: Prompts List ====================
+function renderPromptsList() {
+  const list = state.prompts.filter(p => !state.promptSearch || (p.name + p.description).toLowerCase().includes(state.promptSearch.toLowerCase()));
+  return `
+  <header class="topbar">
+    <div class="row">
+      <h2 style="margin:0;font-size:16px;font-weight:650;">Prompts</h2>
+      <input class="input" style="height:32px;width:240px;" placeholder="搜索名称或描述..." value="${esc(state.promptSearch)}" oninput="state.promptSearch=this.value;render()" />
+    </div>
+    <button class="btn btn-sm btn-dark" onclick="openNewPromptModal()">+ 新建 Prompt</button>
+  </header>
+  <div class="page-scroll">
+    <div class="card">
+      <table>
+        <thead>
+          <tr><th>名称</th><th>类型</th><th>发布环境（生产 / 预发 / 预览）</th><th>最新评测</th><th>更新时间</th><th style="text-align:right;">操作</th></tr>
+        </thead>
+        <tbody>
+          ${list.map(p => {
+            const latest = p.versions[p.versions.length - 1];
+            return `
+            <tr class="row-click" onclick="openPromptDetail('${p.id}')">
+              <td>
+                <div class="fw6">${esc(p.name)}</div>
+                <div class="xs muted">${esc(p.description)}</div>
+              </td>
+              <td><span class="pill ${p.promptType==='text'?'pill-gray':'pill-blue'}">${p.promptType==='text'?'Text · Agent':'Chat · 对话'}</span></td>
+              <td>
+                <div class="row" style="flex-wrap:wrap;gap:5px;">
+                  ${p.envs.production ? `<span class="pill pill-green"><span class="dot" style="background:var(--green)"></span>生产 v${p.envs.production}</span>` : '<span class="xs muted">未上线</span>'}
+                  ${p.envs.staging ? `<span class="pill pill-blue">预发 v${p.envs.staging}</span>` : ''}
+                  ${p.envs.preview ? `<span class="pill pill-cyan">预览 v${p.envs.preview}</span>` : ''}
+                  ${p.canary?.active ? `<span class="pill pill-amber">Agent 灰度 v${p.canary.canaryVer} (${p.canary.weight}%)</span>` : ''}
+                </div>
+              </td>
+              <td>${latest?.evalPass ? `<span class="small fw6" style="color:var(--green);">${latest.evalPass}</span> <span class="xs muted">${latest.evalCost}</span>` : '<span class="xs muted">—</span>'}</td>
+              <td class="small muted">${p.updatedAt}</td>
+              <td style="text-align:right;" onclick="event.stopPropagation()">
+                <button class="btn btn-xs" onclick="openInPlayground('${p.id}')">Playground</button>
+                <button class="btn btn-xs" onclick="openPromptDetail('${p.id}')">管理版本</button>
+              </td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+function openNewPromptModal() {
+  window._npType = 'text';
+  openModal(`
+    <div class="modal-head"><div class="modal-title">新建 Prompt</div><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="col">
+        <label class="xs fw6 muted">名称</label>
+        <input id="np_name" class="input" placeholder="例如：code-reviewer（支持大小写与 ._-，同项目不区分大小写唯一）" />
+      </div>
+      <div class="col">
+        <label class="xs fw6 muted">Prompt 类型（创建后不可切换）</label>
+        <div class="grid-2">
+          <div class="opt-card selected" id="opt_text" onclick="window._npType='text';this.classList.add('selected');document.getElementById('opt_chat').classList.remove('selected')">
+            <div class="fw6">Text（Agent 指令）</div>
+            <div class="xs muted" style="margin-top:4px;">单段系统提示词模板，供 Agent 使用；支持 Agent 级灰度与会话回放。</div>
+          </div>
+          <div class="opt-card" id="opt_chat" onclick="window._npType='chat';this.classList.add('selected');document.getElementById('opt_text').classList.remove('selected')">
+            <div class="fw6">Chat（对话模板）</div>
+            <div class="xs muted" style="margin-top:4px;">多角色消息与历史占位，供非 Agent 直调 SDK 使用；支持配置结构化输出（Output Schema）。</div>
+          </div>
+        </div>
+      </div>
+      <div class="col">
+        <label class="xs fw6 muted">描述（可选）</label>
+        <input id="np_desc" class="input" placeholder="简述这个 Prompt 的业务用途" />
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="xs muted">创建后直接进入 Playground 编辑调试</span>
+      <div class="row">
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-dark" onclick="submitNewPrompt()">创建并打开 Playground</button>
+      </div>
+    </div>
+  `);
+}
+function submitNewPrompt() {
+  const name = document.getElementById('np_name').value.trim();
+  if (!name) { toast('请填写 Prompt 名称'); return; }
+  const id = 'ast_' + Math.random().toString(36).slice(2, 7);
+  const promptType = window._npType;
+  state.prompts.unshift({
+    id, name, promptType, description: document.getElementById('np_desc').value.trim() || '新建指令',
+    prodRequireAdmin: false, latestVersion: 0, updatedAt: '刚刚',
+    envs: { staging: null, preview: null, production: null }, canary: null,
+    draft: {
+      baseVer: 0, savedText: '新建草稿', dirty: false, model: 'Claude 4.5 Sonnet', temperature: 0.2, maxTokens: 2048,
+      snippets: {},
+      template: promptType === 'text' ? '你是 {{role}} 助手，请清晰、准确地帮助用户完成任务。' : undefined,
+      messages: promptType === 'chat' ? [{ role: 'system', text: '你是 {{role}} 助手。' }, { role: 'placeholder', name: 'history', required: false }, { role: 'user', text: '{{question}}' }] : undefined,
+      vars: { role: { type: 'string', required: true, default: '研发' } },
+      outputSchema: null
+    },
+    testInputs: { role: '研发', question: '你好' },
+    versions: [], audits: []
+  });
+  closeModal(); toast(`已创建 ${name}`); openInPlayground(id);
+}
+
+// ==================== View 2B: Prompt Detail (2-Pane Timeline + Canvas) ====================
+function renderPromptDetail() {
+  const p = getPrompt();
+  const sorted = [...p.versions].sort((a, b) => b.number - a.number);
+  const curV = p.versions.find(v => v.number === state.selectedVer) || sorted[0];
+  const prodV = p.versions.find(v => v.number === p.envs.production);
+  const unkAudit = hasUnknownAudit(p);
+
+  return `
+  <header class="topbar">
+    <div class="row">
+      <button class="btn btn-xs btn-ghost" onclick="go('prompts')">← Prompts</button>
+      <span style="font-size:15.5px;font-weight:650;">${esc(p.name)}</span>
+      <span class="pill ${p.promptType==='text'?'pill-gray':'pill-blue'}">${p.promptType==='text'?'Text · Agent':'Chat · 对话'}</span>
+    </div>
+    <div class="row">
+      <button class="btn btn-sm" onclick="openGetCodeModal()">&lt;/&gt; 接入代码</button>
+      <button class="btn btn-sm ${state.detailDiff?'btn-dark':''}" ${!prodV || !curV || curV.number===prodV.number ? 'disabled' : ''} onclick="state.detailDiff=!state.detailDiff;render()">
+        ${state.detailDiff ? '退出对比' : '与生产版对比'}
+      </button>
+      <button class="btn btn-sm" onclick="openInPlayground('${p.id}', ${curV?.number || ''})">▶ 在 Playground 调试</button>
+      <button class="btn btn-sm btn-dark" ${!curV?'disabled':''} onclick="openDeployModal(${curV?.number},'production')">上线 / 切换环境</button>
+    </div>
+  </header>
+
+  <div class="detail-grid">
+    <!-- Left 252px: Version Timeline -->
+    <aside class="ver-sidebar">
+      <div class="between" style="padding:4px 8px 8px;">
+        <span class="xs fw6 muted">版本历史</span>
+        <span class="xs muted">${sorted.length} 个版本</span>
+      </div>
+      ${sorted.map(v => {
+        const isProd = p.envs.production === v.number;
+        const isStg = p.envs.staging === v.number;
+        const isPre = p.envs.preview === v.number;
+        const isCanary = p.canary?.active && p.canary.canaryVer === v.number;
+        return `
+        <div class="ver-item ${curV?.number===v.number?'active':''}" onclick="state.selectedVer=${v.number};state.detailDiff=false;render()">
+          <div class="between">
+            <span class="fw6 mono">v${v.number}</span>
+            <span class="xs muted">${v.date}</span>
+          </div>
+          <div class="row" style="margin-top:5px;flex-wrap:wrap;gap:4px;">
+            ${isProd ? '<span class="pill pill-green"><span class="dot" style="background:var(--green)"></span>生产</span>' : ''}
+            ${isStg ? '<span class="pill pill-blue">预发</span>' : ''}
+            ${isPre ? '<span class="pill pill-cyan">预览</span>' : ''}
+            ${isCanary ? `<span class="pill pill-amber">灰度 ${p.canary.weight}%</span>` : ''}
+            ${v.evalPass ? `<span class="xs" style="color:var(--green);margin-left:auto;">${v.evalPass}</span>` : ''}
+          </div>
+          <div class="xs muted" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(v.commitMessage)}</div>
+          <div class="ver-hover-act" onclick="event.stopPropagation()">
+            ${!isProd ? `<button class="btn btn-xs" onclick="openDeployModal(${v.number},'production')">${p.envs.production && v.number < p.envs.production ? '回滚到此版' : '设为生产'}</button>` : ''}
+            <button class="btn btn-xs btn-ghost" onclick="openInPlayground('${p.id}',${v.number})">调试</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </aside>
+
+    <!-- Right Canvas -->
+    <div class="detail-main">
+      ${unkAudit ? `
+        <div class="unknown-bar">
+          <div class="row">
+            <span class="pill pill-red">⚠ 状态待核实</span>
+            <span class="small">上次「${envLabel(unkAudit.env)}」环境切换结果异常，已暂时锁定该环境修改以防误操作。</span>
+          </div>
+          <button class="btn btn-sm btn-danger" ${isAdmin()?'':'disabled title="需项目管理员处理"'} onclick="openResolveUnknownModal('${unkAudit.id}')">人工核实并解除</button>
+        </div>
+      ` : ''}
+
+      ${p.canary?.active ? `
+        <div class="canary-bar">
+          <div class="row">
+            <span class="pill pill-amber">● Agent 灰度进行中</span>
+            <span class="small"><b>${esc(p.canary.agentName)}</b> 正将 <b>${p.canary.weight}%</b> 的新会话分配给 <b>v${p.canary.canaryVer}</b>（其余 ${100-p.canary.weight}% 使用生产 v${p.canary.baseVer}）</span>
+          </div>
+          <div class="row">
+            ${[10, 50].map(w => `<button class="btn btn-xs ${p.canary.weight===w?'btn-dark':''}" onclick="adjustCanary(${w})">${w}%</button>`).join('')}
+            <button class="btn btn-xs btn-dark" onclick="finishCanary()">全量上线</button>
+            <button class="btn btn-xs btn-danger-soft" onclick="openStopCanaryModal()">停止灰度</button>
+          </div>
+        </div>
+      ` : ''}
+
+      ${state.detailDiff && prodV && curV ? renderVersionDiffCard(p, prodV, curV) : !curV ? `<div class="card" style="padding:30px;text-align:center;" class="muted">暂无已发布版本，请先在 Playground 保存第一个版本。</div>` : `
+        <div class="between">
+          <div>
+            <div class="row">
+              <span style="font-size:17px;font-weight:700;" class="mono">v${curV.number}</span>
+              ${p.envs.production===curV.number ? '<span class="pill pill-green">当前生产</span>' : ''}
+              ${p.envs.staging===curV.number ? '<span class="pill pill-blue">当前预发</span>' : ''}
+              ${p.envs.preview===curV.number ? '<span class="pill pill-cyan">当前预览</span>' : ''}
+              <span class="small muted">由 ${esc(curV.author)} 发布于 ${curV.date}</span>
+            </div>
+            <div class="small muted" style="margin-top:2px;">${esc(curV.commitMessage)}</div>
+          </div>
+          <div class="seg">
+            <button class="seg-btn ${state.detailTab==='content'?'active':''}" onclick="state.detailTab='content';render()">指令内容</button>
+            <button class="seg-btn ${state.detailTab==='metrics'?'active':''}" onclick="state.detailTab='metrics';render()">效果与评测</button>
+            <button class="seg-btn ${state.detailTab==='history'?'active':''}" onclick="state.detailTab='history';render()">记录与设置</button>
+          </div>
+        </div>
+
+        ${state.detailTab === 'content' ? renderDetailContent(p, curV)
+          : state.detailTab === 'metrics' ? renderDetailMetrics(p, curV)
+          : renderDetailHistory(p)}
+      `}
+    </div>
+  </div>`;
+}
+
+function renderVersionDiffCard(p, prodV, curV) {
+  const compat = previewCompatibility(prodV, curV, p.promptType);
+  const aTxt = p.promptType === 'text' ? prodV.template : JSON.stringify(prodV.messages, null, 2);
+  const bTxt = p.promptType === 'text' ? curV.template : JSON.stringify(curV.messages, null, 2);
+  const aLns = aTxt.split('\n'), bLns = bTxt.split('\n');
+  const aSet = new Set(aLns), bSet = new Set(bLns);
+  return `
+    ${!compat.compatible ? `
+      <div class="alert alert-warn">
+        <b>注意：生产 v${prodV.number} → 候选 v${curV.number} 包含不兼容变动</b>
+        ${compat.breakingChanges.map(b => `<div>• ${esc(b)}</div>`).join('')}
+      </div>
+    ` : compat.warnings.length ? `
+      <div class="alert alert-blue">
+        <b>✓ 变量向后兼容（含非阻塞提示）</b>
+        ${compat.warnings.map(w => `<div>• ${esc(w)}</div>`).join('')}
+      </div>
+    ` : `<div class="alert alert-green">✓ 完全向后兼容，可以直接热更新覆盖生产环境。</div>`}
+    <div class="diff-box">
+      <div class="diff-side">
+        <div class="diff-title"><span>当前生产 · v${prodV.number}</span></div>
+        ${aLns.map(l => `<div class="diff-ln ${!bSet.has(l)?'diff-del':''}">${!bSet.has(l)?'- ':'  '}${esc(l)}</div>`).join('')}
+      </div>
+      <div class="diff-side">
+        <div class="diff-title"><span>候选版本 · v${curV.number}</span></div>
+        ${bLns.map(l => `<div class="diff-ln ${!aSet.has(l)?'diff-add':''}">${!aSet.has(l)?'+ ':'  '}${esc(l)}</div>`).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderDetailContent(p, v) {
+  const bodyDisplay = p.promptType === 'text'
+    ? (state.detailShowExpanded ? expandSnippetText(v.template, v.snippets) : v.template)
+    : JSON.stringify(state.detailShowExpanded ? v.messages.map(m => m.role==='placeholder' ? m : { ...m, text: expandSnippetText(m.text, v.snippets) }) : v.messages, null, 2);
+
+  return `
+    <div class="card" style="overflow:hidden;">
+      <div class="between" style="padding:10px 16px;border-bottom:1px solid var(--border);background:var(--bg);">
+        <span class="xs fw6 muted">${state.detailShowExpanded ? '编译展开后的完整模板（只读）' : '模板原文'}</span>
+        <div class="row">
+          <label class="row xs muted" style="cursor:pointer;">
+            <input type="checkbox" ${state.detailShowExpanded?'checked':''} onchange="state.detailShowExpanded=this.checked;render()" />
+            展开引用的公共片段
+          </label>
+          <button class="btn btn-xs" onclick="copyText(${JSON.stringify(bodyDisplay)},'已复制模板内容')">复制</button>
+        </div>
+      </div>
+      <div style="padding:16px;font-family:var(--mono);font-size:13px;line-height:1.7;white-space:pre-wrap;">${esc(bodyDisplay)}</div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card" style="padding:14px 16px;">
+        <div class="xs fw6 muted" style="margin-bottom:8px;">输入变量</div>
+        <div class="col" style="gap:6px;">
+          ${Object.entries(v.vars || {}).map(([k, def]) => `
+            <div class="between small">
+              <span class="mono fw6">${esc(k)} ${def.required?'<span style="color:var(--red)">*</span>':''}</span>
+              <span class="xs muted">${def.type}${def.enum ? ` (${def.enum.join('/')})` : ''}${def.default ? ` · 默认 ${def.default}` : ''}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+      <div class="card" style="padding:14px 16px;">
+        <div class="xs fw6 muted" style="margin-bottom:8px;">引用片段 & 推荐参数</div>
+        <div class="chip-bar" style="margin-bottom:10px;">
+          ${Object.entries(v.snippets || {}).map(([k, ref]) => {
+            const sn = getSnippet(ref.snippetId);
+            return `<span class="snip-chip" onclick="openSnippetDetail('${ref.snippetId}', ${ref.version})">❖ ${sn?esc(sn.name):esc(k)} v${ref.version}</span>`;
+          }).join('') || '<span class="xs muted">无引用片段</span>'}
+        </div>
+        <div class="xs muted">参考模型：<b>${esc(v.model)}</b> · Temperature <b>${v.temperature}</b> · Max Tokens <b>${v.maxTokens}</b></div>
+        ${p.promptType==='text' ? `<div class="xs muted" style="margin-top:4px;">注：Agent 运行以自身模型配置为准</div>` : ''}
+      </div>
+    </div>
+
+    ${p.promptType === 'chat' && v.outputSchema ? `
+      <div class="card" style="padding:14px 16px;">
+        <div class="between" style="margin-bottom:8px;">
+          <span class="xs fw6 muted">结构化输出约束（Output Schema）</span>
+          <span class="pill pill-green">JSON Schema</span>
+        </div>
+        <pre class="code-block" style="background:var(--bg);color:var(--text);border:1px solid var(--border);">${esc(JSON.stringify(v.outputSchema, null, 2))}</pre>
+      </div>
+    ` : ''}
+  `;
+}
+
+function renderDetailMetrics(p, v) {
+  return `
+    <div class="grid-3">
+      <div class="card" style="padding:14px 16px;"><div class="xs muted">线上成功率（近 24h）</div><div style="font-size:22px;font-weight:700;color:var(--green);margin-top:4px;">96.8% <span class="xs">+1.9%</span></div><div class="xs muted">对比生产 v12：94.9%</div></div>
+      <div class="card" style="padding:14px 16px;"><div class="xs muted">平均单次花费</div><div style="font-size:22px;font-weight:700;margin-top:4px;">$0.017 <span class="xs" style="color:var(--green);">-10%</span></div><div class="xs muted">对比生产 v12：$0.019</div></div>
+      <div class="card" style="padding:14px 16px;"><div class="xs muted">最近评测得分</div><div style="font-size:22px;font-weight:700;margin-top:4px;">${v.evalPass || '未评测'}</div><div class="xs muted"><a style="color:var(--accent);cursor:pointer;" onclick="state.evalTab='dataset';go('evals')">查看测试集详情 →</a></div></div>
+    </div>
+
+    <div class="card">
+      <div class="between" style="padding:12px 16px;border-bottom:1px solid var(--border);">
+        <span class="fw6 small">线上抽样记录（失败会话可直接拉进会话回放对比）</span>
+      </div>
+      <table>
+        <thead><tr><th>会话</th><th>冻结版本</th><th>耗时 / 花费</th><th>结果</th><th style="text-align:right;">操作</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="mono small">sess_01JW8F2</td><td><span class="pill pill-gray">v12 · 主流量</span></td><td class="small muted">4.8s · $0.031</td><td><span class="pill pill-red">失败</span></td>
+            <td style="text-align:right;"><button class="btn btn-xs btn-dark" onclick="state.evalTab='replay';go('evals');toast('已载入 sess_01JW8F2 到会话回放')">会话回放对比</button></td>
+          </tr>
+          <tr>
+            <td class="mono small">sess_01JX09C</td><td><span class="pill pill-amber">v13 · 灰度桶</span></td><td class="small muted">1.9s · $0.016</td><td><span class="pill pill-green">成功</span></td>
+            <td style="text-align:right;"><button class="btn btn-xs" onclick="openManifestModal()">查看冻结快照</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function openManifestModal() {
+  const p = getPrompt();
+  const manifest = {
+    artifactID: p.id,
+    versionURI: `artifact://t_acme/projects/${state.project}/artifacts/prompt/${p.id}/versions/ver_013`,
+    version: '13',
+    snippetURIs: [
+      'artifact://t_acme/artifacts/prompt-snippet/art_sec/versions/ver_001',
+      'artifact://t_acme/projects/p_coding/artifacts/prompt-snippet/art_fmt/versions/ver_003'
+    ],
+    variablesDigest: 'sha256:4e07408562bedb8b'
+  };
+  openModal(`
+    <div class="modal-head"><div class="modal-title">本次运行的冻结快照（PromptManifest）</div><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="xs muted">提交时一次性冻结这 5 个不可变来源字段；不落明文变量，后续环境切换或平台重启均不影响此会话恢复与溯源。</div>
+      <pre class="code-block">${esc(JSON.stringify(manifest, null, 2))}</pre>
+    </div>
+    <div class="modal-foot"><span></span><button class="btn btn-dark" onclick="closeModal()">关闭</button></div>
+  `);
+}
+
+function renderDetailHistory(p) {
+  return `
+    <div class="card" style="padding:16px;">
+      <div class="fw6 small" style="margin-bottom:12px;">上线保护设置</div>
+      <label class="between" style="padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer;">
+        <div>
+          <div class="small fw6">更新生产环境需要管理员确认</div>
+          <div class="xs muted">开启后，只有项目管理员可以把版本推到「生产」或执行回滚</div>
+        </div>
+        <input type="checkbox" ${p.prodRequireAdmin?'checked':''} ${isAdmin()?'':'disabled'} onchange="getPrompt().prodRequireAdmin=this.checked;toast('已更新保护设置');render()" />
+      </label>
+      <label class="between" style="padding:10px 0;opacity:.55;" title="M2 接入评测证据后开放">
+        <div>
+          <div class="small fw6">上线生产前必须通过评测 <span class="pill pill-gray">M2 开放</span></div>
+          <div class="xs muted">接入自动化评测证据来源后可启用此保护</div>
+        </div>
+        <input type="checkbox" disabled />
+      </label>
+    </div>
+
+    <div class="card">
+      <div class="between" style="padding:12px 16px;border-bottom:1px solid var(--border);">
+        <span class="fw6 small">发布与回滚记录</span>
+        <button class="btn btn-xs btn-ghost" onclick="simUnknownAudit()" title="演示：模拟一次网络异常导致的待核实记录及人工解除流程">演示异常待核实</button>
+      </div>
+      <table>
+        <tbody>
+          ${p.audits.map(h => `
+            <tr>
+              <td class="xs muted" style="width:110px;">${h.time}</td>
+              <td style="width:74px;"><span class="pill ${h.status==='unknown'?'pill-red':h.tag==='生产'?'pill-green':h.tag==='灰度'?'pill-amber':h.tag==='预览'?'pill-cyan':'pill-blue'}">${h.status==='unknown'?'待核实':h.tag}</span></td>
+              <td class="small"><b>${esc(h.actor)}</b> ${esc(h.text)}</td>
+              <td style="text-align:right;width:130px;">
+                ${h.status==='unknown' ? `<button class="btn btn-xs btn-danger-soft" ${isAdmin()?'':'disabled'} onclick="openResolveUnknownModal('${h.id}')">人工核实解除</button>` : ''}
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function simUnknownAudit() {
+  const p = getPrompt();
+  if (hasUnknownAudit(p)) { toast('已存在待核实记录'); return; }
+  p.audits.unshift({ id: 'aud_unk_' + Date.now(), time: '刚刚', actor: '系统', env: 'production', tag: '生产', status: 'unknown', text: '切换「生产」环境时网络超时且远端修订号异常，已锁定该环境等待人工核实' });
+  toast('已模拟一条待核实发布异常（上方横幅可点「人工核实并解除」）');
+  render();
+}
+
+function openResolveUnknownModal(auditId) {
+  openModal(`
+    <div class="modal-head"><div class="modal-title">人工核实并解除锁定</div><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="small muted">请确认远端制品库中该环境的实际生效状态，提交后将关闭异常记录并恢复该环境的正常发布。</div>
+      <div class="col">
+        <label class="xs fw6 muted">核实结果</label>
+        <select id="res_st" class="select">
+          <option value="succeeded">已确认生效（标记为成功）</option>
+          <option value="failed">已确认未生效（标记为失败，稍后重试）</option>
+        </select>
+      </div>
+      <div class="col">
+        <label class="xs fw6 muted">核实说明 <span style="color:var(--red)">*</span></label>
+        <input id="res_reason" class="input" placeholder="例如：已核对远端别名指向 v12，确认为超时未生效" />
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="xs muted">仅项目管理员可执行</span>
+      <div class="row">
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-dark" onclick="confirmResolveUnknown('${auditId}')">确认解除锁定</button>
+      </div>
+    </div>
+  `);
+}
+function confirmResolveUnknown(auditId) {
+  const reason = document.getElementById('res_reason').value.trim();
+  const st = document.getElementById('res_st').value;
+  if (!reason) { toast('请填写核实说明'); return; }
+  const a = getPrompt().audits.find(x => x.id === auditId);
+  if (a) { a.status = st; a.text += `（已人工核实为${st==='succeeded'?'成功':'失败'}：${reason}）`; }
+  closeModal(); toast('已解除环境锁定'); render();
+}
+
+// ==================== Pre-Check Deploy Modal (staging / preview / production) ====================
+let dep = { ver: 13, env: 'production', note: '', showForce: false, force: false };
+
+function openDeployModal(verNum, env = 'production') {
+  dep = { ver: verNum, env, note: '', showForce: false, force: false };
+  renderDeployModal();
+}
+
+function renderDeployModal() {
+  const p = getPrompt();
+  const curEnvVer = p.envs[dep.env];
+  const fromV = p.versions.find(v => v.number === curEnvVer);
+  const tgtV = p.versions.find(v => v.number === dep.ver);
+  const isRollback = curEnvVer && dep.ver < curEnvVer;
+  const needAdmin = dep.env === 'production' && p.prodRequireAdmin && !isAdmin();
+  const lockedUnknown = hasUnknownAudit(p, dep.env);
+
+  // Automatic pre-switch compatibility preview (POST .../aliases/:alias/compatibility)
+  const compat = (dep.env === 'production' && fromV && tgtV && fromV.number !== tgtV.number)
+    ? previewCompatibility(fromV, tgtV, p.promptType)
+    : { compatible: true, breakingChanges: [], warnings: [] };
+  const blocked = !compat.compatible && !dep.force;
+
+  openModal(`
+    <div class="modal-head">
+      <div class="modal-title">${isRollback ? '回滚到' : '上线'}版本 v${dep.ver}</div>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="col">
+        <label class="xs fw6 muted">选择发布环境（固定三环境）</label>
+        <div class="grid-3">
+          ${[
+            { k: 'staging', name: '预发 (Staging)' },
+            { k: 'preview', name: '预览 (Preview)' },
+            { k: 'production', name: '生产 (Production)' }
+          ].map(e => `
+            <div class="opt-card ${dep.env===e.k?'selected':''}" style="padding:9px 11px;" onclick="dep.env='${e.k}';dep.force=false;dep.showForce=false;renderDeployModal()">
+              <div class="fw6 small">${e.name}</div>
+              <div class="xs muted">当前：${p.envs[e.k] ? 'v'+p.envs[e.k] : '未绑定'}</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      ${lockedUnknown ? `<div class="alert alert-red">该环境存在待核实的异常发布记录，已暂时锁定，请先在「记录与设置」中人工核实解除。</div>` : ''}
+      ${needAdmin ? `<div class="alert alert-red">当前 Prompt 开启了生产保护，需项目<b>管理员</b>操作（左下角可切换角色体验）。</div>` : ''}
+
+      <div style="background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:11px 14px;" class="col">
+        <div class="small">将 <b>${envLabel(dep.env)}环境</b> 从 <b>${curEnvVer ? 'v'+curEnvVer : '空'}</b> 切换为 <b>v${dep.ver}</b></div>
+        ${tgtV?.evalPass ? `<div class="xs muted">评测通过率：<b style="color:var(--green);">${tgtV.evalPass}</b> · 单次成本 <b>${tgtV.evalCost}</b></div>` : ''}
+      </div>
+
+      <!-- Automatic Pre-Switch Compatibility Preview -->
+      ${dep.env === 'production' && fromV && fromV.number !== tgtV?.number ? (
+        !compat.compatible ? `
+          <div class="alert alert-warn">
+            <b>⚠️ 兼容预检未通过：无法直接覆盖生产环境</b>
+            ${compat.breakingChanges.map(x => `<div class="small">• ${esc(x)}</div>`).join('')}
+            ${p.promptType === 'text' ? `
+              <div style="margin-top:8px;padding-top:9px;border-top:1px solid var(--amber-border);" class="between">
+                <div class="xs"><b>推荐方式</b>：为关联的 Agent 开启灰度发布，老会话继续用 v${curEnvVer}，新会话逐步切到 v${dep.ver}</div>
+                <button class="btn btn-sm btn-dark" onclick="startCanaryFromDeploy()">开启 10% 灰度</button>
+              </div>` : ''}
+            ${isAdmin() ? `
+              <div style="margin-top:6px;">
+                ${!dep.showForce ? `<a class="xs muted" style="cursor:pointer;text-decoration:underline;" onclick="dep.showForce=true;renderDeployModal()">管理员选项：已确认调用方同步发版，仍要强制覆盖生产</a>` : `
+                  <label class="row xs" style="color:var(--red);cursor:pointer;">
+                    <input type="checkbox" ${dep.force?'checked':''} onchange="dep.force=this.checked;renderDeployModal()" />
+                    <span>确认强制覆盖生产（需填写下方备注，将写入审计）</span>
+                  </label>
+                `}
+              </div>` : `<div class="xs muted">如需紧急强制覆盖，请联系项目管理员。</div>`}
+          </div>
+        ` : compat.warnings.length ? `
+          <div class="alert alert-blue">
+            <b>✓ 兼容预检通过（含输出结构提示）</b>
+            ${compat.warnings.map(w => `<div class="xs">• ${esc(w)}</div>`).join('')}
+          </div>
+        ` : `<div class="alert alert-green">✓ 兼容预检通过：与当前生产 v${curEnvVer} 完全兼容，可直接热更新。</div>`
+      ) : ''}
+
+      <div class="col">
+        <label class="xs fw6 muted">变更说明 ${(isRollback || dep.force) ? '<span style="color:var(--red)">* 必填</span>' : '（可选）'}</label>
+        <input class="input" value="${esc(dep.note)}" placeholder="说明本次上线或回滚的原因..." oninput="dep.note=this.value" />
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="xs muted">上线后随时可回滚到历史版本</span>
+      <div class="row">
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn ${dep.force?'btn-danger':'btn-dark'}" ${(needAdmin || blocked || lockedUnknown)?'disabled':''} onclick="confirmDeploy()">
+          ${dep.force ? '强制覆盖生产' : isRollback ? '确认回滚' : '确认上线'}
+        </button>
+      </div>
+    </div>
+  `);
+}
+
+function confirmDeploy() {
+  const p = getPrompt();
+  const fromNum = p.envs[dep.env];
+  const isRollback = fromNum && dep.ver < fromNum;
+  if ((isRollback || dep.force) && !dep.note.trim()) { toast('请填写变更说明'); return; }
+  p.envs[dep.env] = dep.ver;
+  p.audits.unshift({
+    id: 'aud_' + Date.now(), time: '刚刚', actor: '你', env: dep.env, tag: envLabel(dep.env), status: 'succeeded',
+    text: `将「${envLabel(dep.env)}」从 v${fromNum ?? '-'} ${isRollback?'回滚':'更新'}到 v${dep.ver}${dep.force?'（管理员强制覆盖）':''}${dep.note?'：'+dep.note:''}`
+  });
+  closeModal();
+  toast(`已将「${envLabel(dep.env)}」更新为 v${dep.ver}`);
+  render();
+}
+
+function startCanaryFromDeploy() {
+  const p = getPrompt();
+  p.canary = { active: true, agentName: 'Forge Coding Agent', baseVer: p.envs.production || 12, canaryVer: dep.ver, weight: 10 };
+  p.audits.unshift({ id: 'aud_'+Date.now(), time: '刚刚', actor: '你', env: 'production', tag: '灰度', status: 'succeeded', text: `开启 Agent 灰度：v${dep.ver} 分配 10% 新会话流量` });
+  closeModal(); toast(`已开启 Forge Coding Agent 灰度发布（v${dep.ver} · 10%）`); render();
+}
+function adjustCanary(w) {
+  const p = getPrompt(); p.canary.weight = w;
+  p.audits.unshift({ id: 'aud_'+Date.now(), time: '刚刚', actor: '你', env: 'production', tag: '灰度', status: 'succeeded', text: `调整 Agent 灰度流量至 ${w}%` });
+  toast(`已将灰度流量调至 ${w}%`); render();
+}
+function finishCanary() {
+  const p = getPrompt(); const v = p.canary.canaryVer;
+  p.envs.production = v; p.canary.active = false;
+  p.audits.unshift({ id: 'aud_'+Date.now(), time: '刚刚', actor: '你', env: 'production', tag: '生产', status: 'succeeded', text: `Agent 灰度全量上线：v${v} 成为正式生产版本` });
+  toast(`v${v} 已全量上线为生产版本`); render();
+}
+function openStopCanaryModal() {
+  const p = getPrompt();
+  openModal(`
+    <div class="modal-head"><div class="modal-title">停止 Agent 灰度发布</div><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="small">停止后，所有新发起的会话将立即恢复使用生产版本 <b>v${p.canary.baseVer}</b>。已进入灰度的存量会话默认保持同一会话版本不变直到结束。</div>
+      <label class="row small" style="padding:10px 12px;border-radius:8px;background:var(--red-soft);border:1px solid var(--red-border);cursor:pointer;">
+        <input type="checkbox" id="stop_mig" />
+        <span>紧急止血：同时把正在进行中的存量灰度会话强制切回 v${p.canary.baseVer}</span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <span></span>
+      <div class="row">
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-danger" onclick="getPrompt().canary.active=false;getPrompt().audits.unshift({id:'aud_'+Date.now(),time:'刚刚',actor:'你',env:'production',tag:'灰度',status:'succeeded',text:'停止 Agent 灰度，流量全部切回生产版本'});closeModal();toast('已停止灰度，新会话全部回退到生产版');render()">确认停止</button>
+      </div>
+    </div>
+  `);
+}
+
+// ==================== Get Code Modal (Updated: AgentConfig + Prompt Studio Read-Only Proxy SDK) ====================
+function openGetCodeModal() {
+  const p = getPrompt();
+  const uri = `artifact://t_acme/projects/${state.project}/artifacts/prompt/${p.id}/aliases/production`;
+  const agentCode = `// 在 agentic-kit-api 中配置（直读内网制品库，Prompt Studio 宕机不影响线上）
+// 允许引用固定版本 /versions/{id} 或 /aliases/{staging|preview|production}，禁止 aliases/latest
+AgentConfig{
+    Prompt: agent.PromptSpec{
+        ArtifactURI: "${uri}",
+        Defaults: map[string]any{
+            "language": "go",
+        },
+    },
+}`;
+  const sdkGo = `// Go SDK（通过 Prompt Studio 只读解析接口拉取 + SWR 本地缓存 + 断网 Fallback）
+p, err := client.Resolve(ctx, promptsdk.ResolveRef{
+    TenantID:  "t_acme",
+    ProjectID: "${state.project}",
+    AssetID:   "${p.id}",
+    Alias:     "production", // staging | preview | production
+}, promptsdk.WithFallback(fallbackChatPrompt))
+
+messages, err := p.RenderChat(
+    map[string]any{"product": "Acme Cloud", "tier": "vip", "question": userText},
+    promptsdk.WithPlaceholder("conversation_history", historyMsgs),
+)
+// 若配置了 Output Schema，直接传给模型 response_format
+schema := p.OutputSchema()`;
+  const sdkPy = `# Python SDK（通过 Prompt Studio 只读解析接口拉取 + SWR 本地缓存 + 断网 Fallback）
+prompt = client.resolve(
+    tenant_id="t_acme", project_id="${state.project}",
+    asset_id="${p.id}", alias="production",
+    fallback=fallback_chat_prompt,
+)
+messages = prompt.render_chat(
+    {"product": "Acme Cloud", "tier": "vip", "question": user_text},
+    placeholders={"conversation_history": history_msgs},
+)
+response_format = prompt.output_schema`;
+
+  const displayCode = p.promptType === 'text' ? agentCode : (state.codeLang === 'go' ? sdkGo : sdkPy);
+  openModal(`
+    <div class="modal-head">
+      <div class="modal-title">接入代码：${esc(p.name)}</div>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      ${p.promptType === 'chat' ? `
+        <div class="between">
+          <span class="xs muted">通过 Prompt Studio 只读解析接口拉取，内置 SWR 缓存与冷启动 Fallback</span>
+          <div class="seg">
+            <button class="seg-btn ${state.codeLang==='go'?'active':''}" onclick="state.codeLang='go';openGetCodeModal()">Go SDK</button>
+            <button class="seg-btn ${state.codeLang==='python'?'active':''}" onclick="state.codeLang='python';openGetCodeModal()">Python SDK</button>
+          </div>
+        </div>
+      ` : `<div class="xs muted">默认指向 <b>生产环境 (production)</b> 指针；Agent 提交期单次解析并冻结快照，运行期零依赖 Prompt Studio。</div>`}
+      <pre class="code-block">${esc(displayCode)}</pre>
+    </div>
+    <div class="modal-foot">
+      <span class="xs muted">支持固定版本或 staging / preview / production 环境</span>
+      <div class="row">
+        <button class="btn btn-dark" onclick="copyText(${JSON.stringify(displayCode)},'已复制接入代码')">复制代码</button>
+        <button class="btn" onclick="closeModal()">关闭</button>
+      </div>
+    </div>
+  `, true);
+}
+
+// ==================== View 3: Snippets List & 2-Pane Version Detail ====================
+function getSnippetUsage(snippetId) {
+  const activeItems = [], historicalItems = [];
+  state.prompts.forEach(p => {
+    p.versions.forEach(v => {
+      Object.values(v.snippets || {}).forEach(ref => {
+        if (ref.snippetId === snippetId) {
+          const envs = [];
+          if (p.envs.production === v.number) envs.push('生产');
+          if (p.envs.staging === v.number) envs.push('预发');
+          if (p.envs.preview === v.number) envs.push('预览');
+          const row = { promptId: p.id, promptName: p.name, promptVer: v.number, snipVer: ref.version, envs };
+          if (envs.length) activeItems.push(row); else historicalItems.push(row);
+        }
+      });
+    });
+  });
+  return { activeItems, historicalItems };
+}
+
+function openSnippetDetail(id, ver) {
+  const s = getSnippet(id);
+  if (!s) return;
+  state.activeSnippetId = id;
+  state.snippetSelectedVer = ver || s.latestVersion;
+  state.snippetDiff = false;
+  state.snippetTab = 'content';
+  state.page = 'snippet-detail';
+  render();
+}
+
+function renderSnippets() {
+  const list = state.snippets.filter(s => state.snippetScope === 'all' || s.scope === state.snippetScope);
+  return `
+  <header class="topbar">
+    <div class="row">
+      <h2 style="margin:0;font-size:16px;font-weight:650;">公共片段</h2>
+      <div class="seg">
+        <button class="seg-btn ${state.snippetScope==='all'?'active':''}" onclick="state.snippetScope='all';render()">全部</button>
+        <button class="seg-btn ${state.snippetScope==='project'?'active':''}" onclick="state.snippetScope='project';render()">项目共享</button>
+        <button class="seg-btn ${state.snippetScope==='tenant'?'active':''}" onclick="state.snippetScope='tenant';render()">公司共享</button>
+      </div>
+    </div>
+    <button class="btn btn-sm btn-dark" onclick="toast('新建公共片段')">+ 新建片段</button>
+  </header>
+
+  <div class="page-scroll">
+    <div class="card">
+      <table>
+        <thead>
+          <tr><th>片段名称</th><th>共享范围</th><th>分类</th><th>版本数 / 最新</th><th>线上活跃引用</th><th>状态</th><th style="text-align:right;">操作</th></tr>
+        </thead>
+        <tbody>
+          ${list.map(s => {
+            const { activeItems } = getSnippetUsage(s.id);
+            return `
+            <tr class="row-click" onclick="openSnippetDetail('${s.id}')">
+              <td>
+                <div class="fw6">${esc(s.name)}</div>
+                <div class="xs muted mono">{{&gt; ${esc(s.key)}}}</div>
+              </td>
+              <td><span class="pill ${s.scope==='tenant'?'pill-violet':'pill-gray'}">${s.scope==='tenant'?'公司共享':'项目共享'}</span></td>
+              <td><span class="small muted">${esc(s.category)}</span></td>
+              <td class="mono small">共 ${s.versions.length} 版 · <b>v${s.latestVersion}</b></td>
+              <td>${activeItems.length ? `<span class="pill pill-green">${activeItems.length} 处线上引用</span>` : '<span class="xs muted">暂无</span>'}</td>
+              <td>${s.archived ? '<span class="pill pill-gray">已归档</span>' : '<span class="pill pill-green">可用</span>'}</td>
+              <td style="text-align:right;" onclick="event.stopPropagation()">
+                <button class="btn btn-xs" onclick="openSnippetDetail('${s.id}')">版本历史</button>
+                ${!s.archived ? `<button class="btn btn-xs btn-dark" onclick="openSnippetDetail('${s.id}','draft')">编辑新版</button>` : ''}
+              </td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+function renderSnippetDetail() {
+  const cur = getSnippet(state.activeSnippetId) || state.snippets[0];
+  const sorted = [...cur.versions].sort((a, b) => b.number - a.number);
+  const latestV = sorted[0];
+  const isDraft = state.snippetSelectedVer === 'draft' && !cur.archived;
+  const curV = isDraft ? null : (cur.versions.find(v => v.number === state.snippetSelectedVer) || latestV);
+  const hasBad = /\{\{/.test(cur.contentDraft);
+  const { activeItems, historicalItems } = getSnippetUsage(cur.id);
+
+  // Count how many active Prompts pin each snippet version
+  const activeCountByVer = {};
+  activeItems.forEach(item => { activeCountByVer[item.snipVer] = (activeCountByVer[item.snipVer] || 0) + 1; });
+
+  return `
+  <header class="topbar">
+    <div class="row">
+      <button class="btn btn-xs btn-ghost" onclick="go('snippets')">← 公共片段</button>
+      <span style="font-size:15.5px;font-weight:650;">${esc(cur.name)}</span>
+      <span class="pill ${cur.scope==='tenant'?'pill-violet':'pill-gray'}">${cur.scope==='tenant'?'公司共享':'项目共享'}</span>
+      ${cur.archived ? '<span class="pill pill-gray">已归档（不可逆）</span>' : ''}
+    </div>
+    <div class="row">
+      ${!isDraft && curV && latestV && curV.number !== latestV.number ? `
+        <button class="btn btn-sm ${state.snippetDiff?'btn-dark':''}" onclick="state.snippetDiff=!state.snippetDiff;render()">${state.snippetDiff?'退出对比':'与最新版对比'}</button>
+      ` : ''}
+      ${!cur.archived && !isDraft ? `<button class="btn btn-sm btn-dark" onclick="cloneSnippetToDraft('${cur.id}', ${curV.number})">基于 v${curV.number} 编辑新草稿</button>` : ''}
+      ${isDraft ? `<button class="btn btn-sm btn-dark" ${hasBad?'disabled':''} onclick="openPublishSnippetModal('${cur.id}')">发布新版本 v${cur.latestVersion+1}</button>` : ''}
+      ${!cur.archived ? `<button class="btn btn-sm" onclick="archiveSnippet('${cur.id}')">归档</button>` : ''}
+    </div>
+  </header>
+
+  <div class="detail-grid">
+    <!-- Left 252px: Snippet Version Timeline (Consistent with Prompt Detail!) -->
+    <aside class="ver-sidebar">
+      <div class="between" style="padding:4px 8px 8px;">
+        <span class="xs fw6 muted">草稿与版本历史</span>
+        <span class="xs muted">${sorted.length} 个版本</span>
+      </div>
+
+      ${!cur.archived ? `
+      <div class="ver-item ${isDraft?'active':''}" onclick="state.snippetSelectedVer='draft';state.snippetDiff=false;render()">
+        <div class="between">
+          <span class="fw6 small">✎ 编辑中草稿</span>
+          <span class="pill pill-blue">草稿</span>
+        </div>
+        <div class="xs muted" style="margin-top:4px;">修改后可发布为 v${cur.latestVersion+1}</div>
+      </div>` : ''}
+
+      ${sorted.map(v => {
+        const activeCnt = activeCountByVer[v.number] || 0;
+        return `
+        <div class="ver-item ${!isDraft && curV?.number===v.number?'active':''}" onclick="state.snippetSelectedVer=${v.number};state.snippetDiff=false;render()">
+          <div class="between">
+            <span class="fw6 mono">v${v.number}</span>
+            <span class="xs muted">${v.date}</span>
+          </div>
+          <div class="row" style="margin-top:5px;flex-wrap:wrap;gap:4px;">
+            ${v.number===cur.latestVersion ? '<span class="pill pill-gray">最新</span>' : ''}
+            ${activeCnt ? `<span class="pill pill-green">${activeCnt} 个线上引用</span>` : ''}
+          </div>
+          <div class="xs muted" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(v.commitMessage)}</div>
+          ${!cur.archived ? `
+          <div class="ver-hover-act" onclick="event.stopPropagation()">
+            <button class="btn btn-xs" onclick="cloneSnippetToDraft('${cur.id}', ${v.number})">克隆到草稿</button>
+            ${v.number!==cur.latestVersion ? `<button class="btn btn-xs btn-ghost" onclick="state.snippetSelectedVer=${v.number};state.snippetDiff=true;render()">对比新版</button>` : ''}
+          </div>` : ''}
+        </div>`;
+      }).join('')}
+    </aside>
+
+    <!-- Right Canvas -->
+    <div class="detail-main">
+      ${isDraft ? `
+        <div class="between">
+          <div>
+            <div class="fw6" style="font-size:16px;">编辑新版本草稿（将发布为 v${cur.latestVersion+1}）</div>
+            <div class="xs muted">纯静态公共段落，禁止包含 <code>{{变量}}</code> 或嵌套其他片段；发布后不会改写已锁旧版本的 Prompt</div>
+          </div>
+          <button class="btn btn-sm btn-dark" ${hasBad?'disabled':''} onclick="openPublishSnippetModal('${cur.id}')">发布新版本 v${cur.latestVersion+1}</button>
+        </div>
+        ${hasBad ? `<div class="alert alert-red">公共片段必须是纯静态文本，禁止包含 <code>{{变量}}</code> 或嵌套引用其他片段。</div>` : ''}
+        <textarea class="pg-editor ${hasBad?'input-err':''}" style="min-height:220px;" oninput="getSnippet('${cur.id}').contentDraft=this.value;render()">${esc(cur.contentDraft)}</textarea>
+      ` : state.snippetDiff && curV && latestV ? `
+        <div class="between">
+          <div class="fw6" style="font-size:15px;">版本对比：v${curV.number} → 最新 v${latestV.number}</div>
+          <button class="btn btn-xs" onclick="state.snippetDiff=false;render()">返回版本内容</button>
+        </div>
+        <div class="diff-box">
+          <div class="diff-side">
+            <div class="diff-title"><span>历史版本 · v${curV.number} (${curV.date})</span></div>
+            <div class="diff-ln diff-del">- ${esc(curV.content)}</div>
+          </div>
+          <div class="diff-side">
+            <div class="diff-title"><span>最新版本 · v${latestV.number} (${latestV.date})</span></div>
+            <div class="diff-ln diff-add">+ ${esc(latestV.content)}</div>
+          </div>
+        </div>
+      ` : `
+        <div class="between">
+          <div>
+            <div class="row">
+              <span style="font-size:17px;font-weight:700;" class="mono">v${curV.number}</span>
+              ${curV.number===cur.latestVersion ? '<span class="pill pill-gray">最新版本</span>' : '<span class="pill pill-amber">历史不可变版本</span>'}
+              <span class="small muted">发布于 ${curV.date}</span>
+            </div>
+            <div class="small muted" style="margin-top:2px;">${esc(curV.commitMessage)}</div>
+          </div>
+          <div class="seg">
+            <button class="seg-btn ${state.snippetTab==='content'?'active':''}" onclick="state.snippetTab='content';render()">版本正文</button>
+            <button class="seg-btn ${state.snippetTab==='dependents'?'active':''}" onclick="state.snippetTab='dependents';render()">受影响的 Prompt (${activeItems.length})</button>
+          </div>
+        </div>
+
+        ${state.snippetTab === 'content' ? `
+          <div class="card" style="overflow:hidden;">
+            <div class="between" style="padding:10px 16px;border-bottom:1px solid var(--border);background:var(--bg);">
+              <span class="xs fw6 muted">不可变静态正文（只读）</span>
+              <button class="btn btn-xs" onclick="copyText(${JSON.stringify(curV.content)},'已复制片段正文')">复制内容</button>
+            </div>
+            <div style="padding:16px;font-family:var(--mono);font-size:13px;line-height:1.75;white-space:pre-wrap;">${esc(curV.content)}</div>
+          </div>
+        ` : `
+          ${cur.scope==='tenant' ? `<div class="alert alert-blue">仅展示你有权限查看的项目引用情况（无权项目已自动裁剪）。</div>` : ''}
+          <div class="card">
+            <div class="between" style="padding:12px 16px;border-bottom:1px solid var(--border);">
+              <span class="fw6 small">正在线上活跃环境使用（${activeItems.length}）</span>
+              <span class="xs muted">对应 staging / preview / production 活跃指针</span>
+            </div>
+            ${activeItems.length ? `
+              <table>
+                <thead><tr><th>Prompt</th><th>活跃环境</th><th>锁定的片段版本</th></tr></thead>
+                <tbody>
+                  ${activeItems.map(r => `
+                    <tr class="row-click" onclick="openPromptDetail('${r.promptId}')">
+                      <td class="fw6">${esc(r.promptName)} <span class="xs mono muted">v${r.promptVer}</span></td>
+                      <td>${r.envs.map(e=>`<span class="pill ${e==='生产'?'pill-green':e==='预览'?'pill-cyan':'pill-blue'}">${e}</span>`).join(' ')}</td>
+                      <td class="mono small">v${r.snipVer} ${r.snipVer < cur.latestVersion ? '<span class="pill pill-blue">可升级至 v'+cur.latestVersion+'</span>' : ''}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            ` : `<div style="padding:16px;" class="small muted">当前没有活跃环境引用此片段。</div>`}
+          </div>
+          <div class="card">
+            <div class="between" style="padding:12px 16px;border-bottom:1px solid var(--border);">
+              <span class="fw6 small">仅历史版本引用（${historicalItems.length}）</span>
+              <span class="xs muted">不影响线上运行</span>
+            </div>
+            ${historicalItems.length ? `
+              <table>
+                <tbody>
+                  ${historicalItems.map(r => `
+                    <tr><td class="small">${esc(r.promptName)} <span class="xs mono muted">v${r.promptVer}</span></td><td class="mono xs muted" style="text-align:right;">引用片段 v${r.snipVer}</td></tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            ` : `<div style="padding:16px;" class="small muted">无仅历史版本引用。</div>`}
+          </div>
+        `}
+      `}
+    </div>
+  </div>`;
+}
+
+function cloneSnippetToDraft(id, verNum) {
+  const s = getSnippet(id);
+  const v = s.versions.find(x => x.number === verNum);
+  if (v) s.contentDraft = v.content;
+  state.snippetSelectedVer = 'draft';
+  state.snippetDiff = false;
+  toast(`已将 v${verNum} 的内容克隆到草稿`);
+  render();
+}
+
+function openPublishSnippetModal(id) {
+  const s = getSnippet(id);
+  openModal(`
+    <div class="modal-head"><div class="modal-title">发布「${esc(s.name)}」v${s.latestVersion+1}</div><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="col">
+        <label class="xs fw6 muted">本次改动说明（可选）</label>
+        <input id="sn_msg" class="input" placeholder="例如：补充新的合规要求..." />
+      </div>
+      <div class="xs muted">发布新版本不会自动覆盖已锁版本的历史 Prompt，各 Prompt 可在 Playground 中按需一键升级。</div>
+    </div>
+    <div class="modal-foot">
+      <span></span>
+      <div class="row">
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-dark" onclick="confirmPublishSnippet('${id}')">确认发布</button>
+      </div>
+    </div>
+  `);
+}
+function confirmPublishSnippet(id) {
+  const s = getSnippet(id);
+  const msg = document.getElementById('sn_msg').value.trim() || '更新片段内容';
+  s.latestVersion++;
+  s.versions.push({ number: s.latestVersion, date: '刚刚', commitMessage: msg, content: s.contentDraft });
+  state.snippetSelectedVer = s.latestVersion;
+  closeModal(); toast(`已发布「${s.name}」v${s.latestVersion}`); render();
+}
+function archiveSnippet(id) {
+  const s = getSnippet(id);
+  openModal(`
+    <div class="modal-head"><div class="modal-title">归档「${esc(s.name)}」</div><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="alert alert-warn"><b>归档操作不可逆</b>：归档后将无法恢复，且后续新建 Prompt 版本不能再引用此片段。</div>
+      <div class="small">已经发布并上线的历史 Prompt 会继续正常读取旧版本片段，<b>不会破坏线上服务</b>。</div>
+    </div>
+    <div class="modal-foot">
+      <span></span>
+      <div class="row">
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-danger" onclick="getSnippet('${id}').archived=true;closeModal();toast('已永久归档');render()">确认归档</button>
+      </div>
+    </div>
+  `);
+}
+
+// ==================== View 4: Evals & Session Replay (Aligned to CONTEXT.md) ====================
+function renderEvals() {
+  return `
+  <header class="topbar">
+    <div class="row">
+      <h2 style="margin:0;font-size:16px;font-weight:650;">评测与回放</h2>
+      <div class="seg">
+        <button class="seg-btn ${state.evalTab==='replay'?'active':''}" onclick="state.evalTab='replay';render()">会话回放 (Session Replay)</button>
+        <button class="seg-btn ${state.evalTab==='dataset'?'active':''}" onclick="state.evalTab='dataset';render()">测试集评测 (Golden Set)</button>
+        <button class="seg-btn ${state.evalTab==='improver'?'active':''}" onclick="state.evalTab='improver';render()">Prompt 优化器 (Improver)</button>
+      </div>
+    </div>
+    <span class="pill pill-gray">M2 / M3 能力预览</span>
+  </header>
+
+  <div class="page-scroll col" style="gap:16px;">
+    ${state.evalTab === 'replay' ? `
+      <div class="between">
+        <div>
+          <div class="fw6" style="font-size:15px;">从真实线上 Agent 会话分叉回放，对比新旧 Prompt 轨迹与花费</div>
+          <div class="xs muted">源会话：<b>sess_01JW8F2</b>（第 3 轮检查点）· 零污染生产 Agent 版本</div>
+        </div>
+        <div class="row">
+          <span class="pill pill-green">🛡 只读保护已开启 · 自动禁用外部 HTTP/MCP 工具</span>
+          <button class="btn btn-sm" onclick="toast('已将该失败样例导出到 eval-dataset 测试集')">导出到测试集</button>
+          <button class="btn btn-sm btn-blue" onclick="toast('正在基于显式重放变量发起隔离分叉回放…')">▶ 重新回放</button>
+        </div>
+      </div>
+
+      <div class="card" style="padding:11px 15px;background:var(--surface);">
+        <div class="between small">
+          <span><b>重放输入变量</b>（因线上快照仅存变量摘要，不存明文）：<code class="mono xs">repo_name="prompt-studio", language="go", target_branch="main"</code></span>
+          <span class="xs muted">子任务与恢复全程继承只读保护</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" style="padding:16px;">
+          <div class="between" style="margin-bottom:10px;">
+            <span class="fw6">当前生产 · v12</span>
+            <span class="xs muted mono">4 步 · $0.031</span>
+          </div>
+          <div class="col" style="gap:8px;">
+            <div class="small" style="padding:8px 10px;background:var(--bg);border-radius:7px;">1. 读取文件 <code>submission.go</code>（沙箱内置只读工具放行）✓</div>
+            <div class="alert alert-warn" style="padding:8px 10px;font-size:12.5px;">🔒 已拦截外部 MCP 工具 <code>github.create_pr</code>（保护线上零副作用）</div>
+            <div class="small" style="color:var(--red);">结果：未识别目标分支，生成了错误的修改方案。</div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:16px;border-color:var(--green-border);">
+          <div class="between" style="margin-bottom:10px;">
+            <span class="fw6">候选版本 · v13（promptOverride）</span>
+            <span class="xs mono" style="color:var(--green);">3 步 · $0.022 (-29%)</span>
+          </div>
+          <div class="col" style="gap:8px;">
+            <div class="small" style="padding:8px 10px;background:var(--bg);border-radius:7px;">1. 读取文件 <code>submission.go</code>（沙箱内置只读工具放行）✓</div>
+            <div class="alert alert-warn" style="padding:8px 10px;font-size:12.5px;">🔒 已拦截外部 MCP 工具 <code>github.create_pr</code>（保护线上零副作用）</div>
+            <div class="small" style="color:var(--green);">结果：准确基于 <code>main</code> 分支输出文件清单与 Diff，节省 29% 成本（已记入 v13 评测记录）。</div>
+          </div>
+        </div>
+      </div>
+    ` : state.evalTab === 'dataset' ? `
+      <div class="between">
+        <div>
+          <div class="fw6" style="font-size:15px;">测试集批量对比：coding-assistant</div>
+          <div class="xs muted">测试集：核心研发回归集（32 条用例）· 对比 v12（生产）vs v13（候选）</div>
+        </div>
+        <button class="btn btn-sm btn-blue" onclick="toast('已启动 Golden Set 全集评测')">▶ 运行全集</button>
+      </div>
+      <div class="card">
+        <table>
+          <thead><tr><th>测试用例输入</th><th>v12（生产）</th><th>v13（候选）</th><th>结论</th></tr></thead>
+          <tbody>
+            <tr>
+              <td class="small"><code>prompt-studio</code> · <code>go</code> · <code>main</code></td>
+              <td class="small muted">未列文件清单，分支误判</td>
+              <td class="small">清单完整，Diff 准确（成本 -15%）</td>
+              <td><span class="pill pill-green">提升</span></td>
+            </tr>
+            <tr>
+              <td class="small"><code>billing-svc</code> · <code>python</code> · <code>release</code></td>
+              <td class="small">输出规范，通过</td>
+              <td class="small">输出规范，通过</td>
+              <td><span class="pill pill-gray">持平</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    ` : `
+      <div class="card" style="padding:18px 20px;">
+        <div class="between" style="margin-bottom:14px;">
+          <div>
+            <div class="fw6" style="font-size:15px;">Prompt 优化器（Prompt Improver）</div>
+            <div class="xs muted">读取失败轨迹自动迭代提示词 · <b style="color:var(--green);">凭据仅限写草稿与评测记录，无权发版或改动线上环境</b></div>
+          </div>
+          <div class="row">
+            <span class="pill pill-green">预算 $1.42 / $5.00</span>
+            <span class="pill pill-gray">停滞检测 1 / 3</span>
+          </div>
+        </div>
+        <div class="opt-card" style="margin-bottom:14px;background:var(--green-soft);border-color:var(--green-border);">
+          <div class="between">
+            <div>
+              <div class="fw6 small">第 3 轮最优待审草稿：通过率提升至 98%（+4%）</div>
+              <div class="xs muted" style="margin-top:2px;">自动精简冗余背景说明，强化文件清单与分支约束</div>
+            </div>
+            <button class="btn btn-sm btn-dark" onclick="go('playground');toast('已将该待审草稿载入 Playground')">在 Playground 审阅接管</button>
+          </div>
+        </div>
+        <div class="row">
+          <input class="input" style="flex:1;" placeholder="中途人工指导（Steer）：例如“保留安全红线措辞不动，重点压缩上下文长度”..." />
+          <button class="btn btn-dark" onclick="toast('已发送人工指导，优化器将在下一轮吸收')">发送指导</button>
+        </div>
+      </div>
+    `}
+  </div>`;
+}
+
+// ==================== Bootstrap & Shortcuts ====================
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && state.page === 'playground') {
+    e.preventDefault(); runPlayground(state.pgCompare);
+  }
+});
+
+function render() {
+  document.getElementById('cnt-prompts').textContent = state.prompts.length;
+  document.getElementById('cnt-snippets').textContent = state.snippets.length;
+  ['playground','prompts','snippets','evals'].forEach(k => {
+    const active = state.page === k || (k === 'prompts' && state.page === 'prompt-detail') || (k === 'snippets' && state.page === 'snippet-detail');
+    document.getElementById('nav-' + k)?.classList.toggle('active', active);
+  });
+
+  document.getElementById('recentList').innerHTML = state.prompts.map(p => `
+    <button class="nav-btn ${state.activePromptId===p.id && (state.page==='playground'||state.page==='prompt-detail')?'active':''}" style="padding:6px 10px;font-size:12.5px;" onclick="openPromptDetail('${p.id}')">
+      <span class="nav-left"><span class="dot" style="background:${p.envs.production?'var(--green)':'#d4d4d8'}"></span><span>${esc(p.name)}</span></span>
+      <span class="xs muted">v${p.latestVersion}</span>
+    </button>
+  `).join('');
+
+  const app = document.getElementById('app');
+  if (state.page === 'playground') app.innerHTML = renderPlayground();
+  else if (state.page === 'prompts') app.innerHTML = renderPromptsList();
+  else if (state.page === 'prompt-detail') app.innerHTML = renderPromptDetail();
+  else if (state.page === 'snippets') app.innerHTML = renderSnippets();
+  else if (state.page === 'snippet-detail') app.innerHTML = renderSnippetDetail();
+  else app.innerHTML = renderEvals();
+}
+
+render();
+</script>
+</body>
+</html>

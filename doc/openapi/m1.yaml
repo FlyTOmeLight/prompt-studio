@@ -1,0 +1,1242 @@
+openapi: 3.1.0
+info:
+  title: Prompt Studio API (M1)
+  version: 0.1.0-m1
+  description: |
+    Prompt Studio M1 HTTP 接口定义涵盖租户级与项目级指令（prompt）和复用片段（prompt-snippet），
+    覆盖草稿 CAS 编辑、两步编译发布、纯渲染预览、非 Agent SDK 只读解析、环境别名（staging / preview / production）兼容预览与切换/回滚，以及不可变审计查询。
+
+    鉴权与基础设施约定：
+    - 用户入口使用 forge-tenant-api 鉴权（`Authorization: Bearer ftk_...` 或 `forge_session` Cookie + `X-CSRF-Token`）。
+    - `/v1/prompts` 及子路由要求 `x-forge-tenant-id`。省略 `x-forge-project-id` 时使用 `TenantAction`，指定项目时使用 `Action`。空值或重复作用域头返回 400 INVALID_SCOPE，缺少租户头返回 400 SCOPE_REQUIRED。
+    - 资产查询与修改限于请求选定的作用域，跨作用域访问资产 ID 返回 404。
+    - 租户级 Prompt 仅引用同租户的租户级 Snippet，项目级 Prompt 可引用同项目或同租户的租户级 Snippet。
+    - 查询租户级 Snippet 的依赖时返回租户级宿主及调用方有读权限的项目级宿主。
+    - 不引入 Redis：创建资产、创建或更新草稿、发版、切换或回滚别名、人工关闭审计均要求非空的 `Idempotency-Key`，派生稳定 `requestKey = hash(actorID, scopedPath, idempotencyKey)` 透传给 `artifact-go` 原生幂等或写入本地 PostgreSQL `prompt_release_audits` 唯一索引。
+    - 统一错误响应由 Prompt Studio 薄包装为扁平结构 `{code, message, requestId, details?}`，原样保留 `forge-tenant-api` 上游错误码。
+
+servers:
+  - url: https://prompt-studio.forge.local
+    description: Prompt Studio API
+
+tags:
+  - name: ProjectPrompts
+    description: 租户级与项目级指令（prompt）和复用片段（prompt-snippet）管理（M1）
+  - name: AliasesAndAudits
+    description: 环境别名（staging / preview / production）兼容预览、切换、回滚与不可变发布审计（M1）
+
+security:
+  - BearerAuth: []
+  - SessionCookieAuth: []
+
+paths:
+  # ============================================================================
+  # A. 资产、草稿、发布、渲染与只读解析（M1，Action: read | write | manage）
+  # ============================================================================
+  /v1/prompts:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+    post:
+      tags: [ProjectPrompts]
+      operationId: createProjectAsset
+      summary: "在选定作用域内创建 prompt 或 prompt-snippet（Action: write）"
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectAssetRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromptAsset'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    get:
+      tags: [ProjectPrompts]
+      operationId: listProjectAssets
+      summary: "分页查询选定作用域内的 prompt 与 snippet（Action: read）"
+      parameters:
+        - name: kind
+          in: query
+          schema:
+            type: string
+            enum: [prompt, snippet]
+        - name: promptType
+          in: query
+          schema:
+            $ref: '#/components/schemas/PromptType'
+        - $ref: '#/components/parameters/QueryFilter'
+        - $ref: '#/components/parameters/IncludeArchived'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromptAssetListResponse'
+
+  /v1/prompts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+    get:
+      tags: [ProjectPrompts]
+      operationId: getProjectAsset
+      summary: "查询资产详情（Action: read）"
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromptAsset'
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [ProjectPrompts]
+      operationId: updateProjectAsset
+      summary: "更新资产元数据或保护开关（修改 prodRequireAdmin 需 Action: manage；M1 禁止开启 prodRequireEval）"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectAssetRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromptAsset'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/prompts/{id}/archive:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+    post:
+      tags: [ProjectPrompts]
+      operationId: archiveProjectAsset
+      summary: "归档资产（Action: manage）"
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: 归档成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromptAsset'
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/prompts/{id}/drafts:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+    post:
+      tags: [ProjectPrompts]
+      operationId: createProjectDraft
+      summary: "创建资产草稿（Action: write）"
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectDraftRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDraft'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    get:
+      tags: [ProjectPrompts]
+      operationId: listProjectDrafts
+      summary: "查询资产草稿列表（Action: read）"
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftSummaryListResponse'
+
+  /v1/prompts/{id}/drafts/{draftID}:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+      - $ref: '#/components/parameters/DraftID'
+    get:
+      tags: [ProjectPrompts]
+      operationId: getProjectDraft
+      summary: "获取资产草稿详情（Action: read）"
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDraft'
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [ProjectPrompts]
+      operationId: updateProjectDraft
+      summary: "CAS 更新资产草稿（Action: write）"
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectDraftRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDraft'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [ProjectPrompts]
+      operationId: deleteProjectDraft
+      summary: "CAS 删除资产草稿（Action: write）"
+      parameters:
+        - $ref: '#/components/parameters/ExpectedRevisionQuery'
+      responses:
+        '204':
+          description: 删除成功
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v1/prompts/{id}/versions:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+    post:
+      tags: [ProjectPrompts]
+      operationId: publishProjectVersion
+      summary: "两步编译发布不可变版本（Action: write）"
+      description: |
+        执行流程：
+        1. 若指定 draftID + expectedDraftRevision，先读取该修订号草稿（修订不匹配返回 409）。
+        2. 执行硬校验 1：mustache-strict/v1 词法校验、variablesSchema 合法性及默认值自检、snippet 锁定作用域内不可变版本且未归档且无嵌套、高置信密钥硬拦截、展开后正文 ≤ 128 KiB（整包 ≤ 256 KiB）。
+        3. 编译展开所有 `{{> snippet}}` 生成 `compiledTemplate`（或 `compiledMessages`）与 `contentDigest`。
+        4. 以固定幂等 requestKey 调用 `artifact-go` `CreateVersion(payload)`（不传 draftID，`Protected: true`）。
+        5. 本地单事务幂等写入 `prompt_dependencies` 并按 `sequence` 单调推进 `latest_version`。
+        6. 若 `deleteDraftAfterPublish=true`，最后按原 `expectedDraftRevision` 删草稿；若期间已有并发编辑导致 409，不回滚版本并返回 `draftRetained=true`。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishProjectVersionRequest'
+      responses:
+        '201':
+          description: 发布成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishProjectVersionResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+    get:
+      tags: [ProjectPrompts]
+      operationId: listProjectVersions
+      summary: "查询资产版本列表（Action: read）"
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionSummaryListResponse'
+
+  /v1/prompts/{id}/versions/{number}:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+      - $ref: '#/components/parameters/VersionNumber'
+    get:
+      tags: [ProjectPrompts]
+      operationId: getProjectVersion
+      summary: "获取资产指定不可变版本详情（Action: read）"
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectVersion'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/prompts/{id}/dependents:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+    get:
+      tags: [ProjectPrompts]
+      operationId: listProjectSnippetDependents
+      summary: "查询 snippet 的受影响范围（Action: read；区分 activeItems 与 historicalItems）"
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DependentsResponse'
+
+  /v1/prompts/{id}/render:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+    post:
+      tags: [ProjectPrompts]
+      operationId: renderPromptPreview
+      summary: "纯渲染与 JSON Schema 校验预览（Action: read；不调用 LLM、零副作用）"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenderPromptRequest'
+      responses:
+        '200':
+          description: 渲染成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenderPromptResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/prompts/{id}/resolve:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+    post:
+      tags: [ProjectPrompts]
+      operationId: resolvePrompt
+      summary: "只读解析固定版本或环境别名（Action: read；供非 Agent SDK 拉取，禁止 aliases/latest）"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolvePromptRequest'
+      responses:
+        '200':
+          description: 解析成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectVersion'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+    get:
+      tags: [ProjectPrompts]
+      operationId: resolvePromptByQuery
+      summary: "通过查询参数只读解析固定版本或环境别名（Action: read）"
+      description: 必须且只能传入 alias 或 version 之一。
+      parameters:
+        - name: alias
+          in: query
+          schema:
+            $ref: '#/components/schemas/AliasEnum'
+        - name: version
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: 解析成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectVersion'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  # ============================================================================
+  # C. 环境别名兼容预览、切换、回滚与审计（M1 范围）
+  # ============================================================================
+  /v1/prompts/{id}/aliases:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+    get:
+      tags: [AliasesAndAudits]
+      operationId: listPromptAliases
+      summary: "查询固定环境别名（staging / preview / production）当前指向版本与修订号（Action: read）"
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AliasListResponse'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/prompts/{id}/aliases/{alias}/compatibility:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+      - $ref: '#/components/parameters/AliasName'
+    post:
+      tags: [AliasesAndAudits]
+      operationId: previewAliasCompatibility
+      summary: "切换前兼容检查预览（Action: read；供发布/回滚确认页展示不兼容项与 outputSchema 提示）"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompatibilityPreviewRequest'
+      responses:
+        '200':
+          description: 检查完成
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompatibilityPreviewResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/prompts/{id}/aliases/{alias}/promote:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+      - $ref: '#/components/parameters/AliasName'
+    post:
+      tags: [AliasesAndAudits]
+      operationId: promotePromptAlias
+      summary: "切换环境别名至目标不可变版本（Action: write；production 若 prodRequireAdmin=true 或 force=true 需 Action: manage）"
+      description: |
+        执行流程：
+        1. 校验权限与目标版本存在且就绪（仅 kind=prompt 允许操作别名）。
+        2. 读取当前别名（GetAlias includeDeleted=true，404 视为 revision=0）；若目标别名为 production 且存在现行版本，执行切换前兼容检查（promptType / variablesSchema / 模板无默认值可选变量 / chat placeholder）。
+        3. 本地写入带租约 lease_until 的 `pending` 审计记录（部分唯一索引串行化同一 asset+alias 的未决操作）。
+        4. 调用 `artifact-go` `PutAlias(expectedRevision)`（请求超时小于租约）；若超时或返回 OperationOutcomeUnknown，仅在租约过期后通过 `GetAlias` 核对确切 `(revision, target)` 更新最终状态。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromoteAliasRequest'
+      responses:
+        '200':
+          description: 切换成功（返回终态审计记录）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseAudit'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /v1/prompts/{id}/aliases/{alias}/rollback:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+      - $ref: '#/components/parameters/AliasName'
+    post:
+      tags: [AliasesAndAudits]
+      operationId: rollbackPromptAlias
+      summary: "将环境别名回滚至指定历史不可变版本（与 promote 共用权限、切换前兼容检查与带租约状态审计逻辑）"
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackAliasRequest'
+      responses:
+        '200':
+          description: 回滚成功（返回终态审计记录）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseAudit'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /v1/prompts/{id}/audits:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+    get:
+      tags: [AliasesAndAudits]
+      operationId: listPromptAudits
+      summary: "分页查询不可变发布/回滚审计记录（Action: read）"
+      parameters:
+        - name: alias
+          in: query
+          schema:
+            $ref: '#/components/schemas/AliasEnum'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseAuditListResponse'
+
+  /v1/prompts/{id}/audits/{auditID}/resolve:
+    parameters:
+      - $ref: '#/components/parameters/TenantID'
+      - $ref: '#/components/parameters/ProjectID'
+      - $ref: '#/components/parameters/AssetID'
+      - $ref: '#/components/parameters/AuditID'
+    post:
+      tags: [AliasesAndAudits]
+      operationId: resolveUnknownReleaseAudit
+      summary: "人工核实并关闭处于 unknown 状态的发布审计（Action: manage）"
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveAuditRequest'
+      responses:
+        '200':
+          description: 已更新为终态并解除环境锁
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseAudit'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: forge-tenant-api 用户 API Key（`ftk_...`）
+    SessionCookieAuth:
+      type: apiKey
+      in: cookie
+      name: forge_session
+      description: 浏览器会话 Cookie（写请求须同时携带 `Origin` 与 `X-CSRF-Token`）
+
+  parameters:
+    TenantID:
+      name: x-forge-tenant-id
+      in: header
+      description: 租户作用域
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+    ProjectID:
+      name: x-forge-project-id
+      in: header
+      description: 项目作用域，访问租户级资产时省略
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+    AssetID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+    DraftID:
+      name: draftID
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+    AuditID:
+      name: auditID
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+    VersionNumber:
+      name: number
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    AliasName:
+      name: alias
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/AliasEnum'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 客户端幂等键（1..64 字符）；同键改参返回 409 IdempotentParameterMismatch
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+    ExpectedRevisionQuery:
+      name: expectedRevision
+      in: query
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    QueryFilter:
+      name: query
+      in: query
+      description: 按名称/描述模糊过滤
+      schema:
+        type: string
+        maxLength: 128
+    IncludeArchived:
+      name: includeArchived
+      in: query
+      schema:
+        type: boolean
+        default: false
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    BadRequest:
+      description: 请求参数、模板语法、变量 Schema 或 M1 功能边界校验失败
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: 未认证或凭据无效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: 权限不足（含租户/项目越权或缺少 manage 权限）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: 资产、草稿、版本或别名不存在
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: 名称冲突、CAS RevisionConflict、幂等冲突、SchemaIncompatible、ArtifactArchived、SnippetArchived 或 ReleaseOperationPending
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    PayloadTooLarge:
+      description: 展开后正文超过 128 KiB 或载荷超过 artifact-go 256 KiB 限制
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UnprocessableEntity:
+      description: 请求语义不合法（如 JSON Schema 语义校验不通过）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServiceUnavailable:
+      description: 认证/制品库不可用或远端返回 OperationOutcomeUnknown（待核对）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: |
+            标准错误码（Prompt Studio 统一将 forge-tenant-api 鉴权错误薄包装为本扁平结构并保留原始错误码）：
+            400: InvalidParameter | InvalidPromptSyntax | InvalidVariablesSchema | InvalidPromptVariables | SnippetReferenceInvalid | SecretDetected | FeatureNotEnabled | SCOPE_REQUIRED | INVALID_SCOPE | AMBIGUOUS_IDENTITY_PROOF
+            401: AUTH_REQUIRED
+            403: ACCESS_DENIED | ForbiddenManageRequired | SnippetAccessDenied | CSRF_REJECTED
+            404: ResourceNotFound | SCOPE_NOT_FOUND
+            409: ResourceAlreadyExists | RevisionConflict | IdempotentParameterMismatch | SchemaIncompatible | ReleaseOperationPending | SnippetArchived | ArtifactArchived
+            413: PayloadTooLarge
+            422: UnprocessableEntity
+            500: InternalError
+            503: IDENTITY_UNAVAILABLE | ArtifactStoreUnavailable | ReleaseOutcomeUnknown
+        message:
+          type: string
+        requestId:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+          description: 可选结构化明细（例如 409 SchemaIncompatible 时返回 breakingChanges 与 warnings）
+
+    AssetKind:
+      type: string
+      enum: [snippet, prompt]
+
+    PromptType:
+      type: string
+      enum: [text, chat]
+
+    AliasEnum:
+      type: string
+      enum: [staging, preview, production]
+
+    PromptAsset:
+      type: object
+      required: [id, tenantID, kind, name, artifactID, latestVersion, prodRequireAdmin, prodRequireEval, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        tenantID: { type: string }
+        projectID: { type: string, description: '租户级资产省略此字段' }
+        kind: { $ref: '#/components/schemas/AssetKind' }
+        promptType:
+          oneOf:
+            - $ref: '#/components/schemas/PromptType'
+            - type: 'null'
+          description: 仅 kind=prompt 时非空
+        name: { type: string, maxLength: 128 }
+        description: { type: string, maxLength: 1024 }
+        artifactID: { type: string }
+        artifactURI: { type: string }
+        latestVersion: { type: integer, minimum: 0 }
+        prodRequireAdmin: { type: boolean }
+        prodRequireEval: { type: boolean, description: 'M1 固定为 false' }
+        labels:
+          type: object
+          additionalProperties: { type: string }
+        archivedAt: { type: ['string', 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    PromptAssetListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PromptAsset' }
+        nextCursor: { type: string }
+
+    CreateProjectAssetRequest:
+      type: object
+      required: [kind, name]
+      properties:
+        kind: { $ref: '#/components/schemas/AssetKind' }
+        promptType:
+          $ref: '#/components/schemas/PromptType'
+          description: kind=prompt 时必填；kind=snippet 时须省略
+        name: { type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$' }
+        description: { type: string, maxLength: 1024 }
+        prodRequireAdmin: { type: boolean, default: false }
+        labels:
+          type: object
+          additionalProperties: { type: string }
+
+    UpdateProjectAssetRequest:
+      type: object
+      properties:
+        description: { type: string, maxLength: 1024 }
+        labels:
+          type: object
+          additionalProperties: { type: string }
+        prodRequireAdmin: { type: boolean, description: '修改需所选作用域的 manage 权限' }
+        prodRequireEval: { type: boolean, description: 'M1 设为 true 返回 400 FeatureNotEnabled' }
+
+    # --- Snippet 载荷 ---
+    SnippetSourcePayload:
+      type: object
+      required: [category, content]
+      properties:
+        category: { type: string, minLength: 1, maxLength: 64 }
+        content: { type: string, minLength: 1, description: '纯静态文本，禁止包含 {{> ...}} 与 {{var}}' }
+
+    SnippetVersionPayload:
+      type: object
+      required: [schemaVersion, category, content, contentDigest]
+      properties:
+        schemaVersion: { type: string, const: 'prompt-snippet/v1' }
+        category: { type: string }
+        content: { type: string }
+        commitMessage: { type: string, maxLength: 512 }
+        contentDigest: { type: string, description: 'sha256:...' }
+
+    # --- Prompt 载荷与草稿/版本 ---
+    SnippetRefInput:
+      type: object
+      required: [artifactURI]
+      properties:
+        artifactURI:
+          type: string
+          description: 必须指向不可变 prompt-snippet 版本 URI（.../versions/...）
+
+    SnippetRefFrozen:
+      type: object
+      required: [artifactURI, contentDigest]
+      properties:
+        artifactURI: { type: string }
+        contentDigest: { type: string }
+
+    ChatMessageTemplate:
+      type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum: [system, user, assistant, placeholder]
+        template:
+          type: string
+          description: role != placeholder 时必填
+        name:
+          type: string
+          description: role == placeholder 时必填（正则 ^[a-zA-Z_][a-zA-Z0-9_]{0,63}$）
+        required:
+          type: boolean
+          default: false
+          description: role == placeholder 时表示调用方是否必须传入该消息列表
+
+    PromptBodySource:
+      type: object
+      properties:
+        template:
+          type: string
+          description: promptType=text 时必填
+        messages:
+          type: array
+          items: { $ref: '#/components/schemas/ChatMessageTemplate' }
+          description: promptType=chat 时必填
+
+    RecommendedModel:
+      type: object
+      properties:
+        temperature: { type: number, minimum: 0, maximum: 2 }
+        topP: { type: number, minimum: 0, maximum: 1 }
+        maxTokens: { type: integer, minimum: 1 }
+
+    PromptSourcePayload:
+      type: object
+      required: [body, variablesSchema]
+      properties:
+        snippets:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/SnippetRefInput' }
+        body: { $ref: '#/components/schemas/PromptBodySource' }
+        variablesSchema:
+          type: object
+          description: 受限 JSON Schema 子集（type=object，支持 required/properties/additionalProperties/default/enum/const/minLength/maxLength/minimum/maximum/minItems/maxItems/items）
+        outputSchema:
+          type: object
+          description: 可选结构化输出 JSON Schema（仅 promptType=chat 允许，promptType=text 传入返回 400；不含 Tools）
+        recommendedModel: { $ref: '#/components/schemas/RecommendedModel' }
+
+    PromptVersionPayload:
+      type: object
+      required: [schemaVersion, promptType, templateSyntax, body, variablesSchema, contentDigest]
+      properties:
+        schemaVersion: { type: string, const: 'prompt/v1' }
+        promptType: { $ref: '#/components/schemas/PromptType' }
+        templateSyntax: { type: string, const: 'mustache-strict/v1' }
+        snippets:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/SnippetRefFrozen' }
+        body: { $ref: '#/components/schemas/PromptBodySource' }
+        variablesSchema: { type: object }
+        outputSchema: { type: object }
+        compiledTemplate:
+          type: string
+          description: promptType=text 时非空
+        compiledMessages:
+          type: array
+          items: { $ref: '#/components/schemas/ChatMessageTemplate' }
+          description: promptType=chat 时非空
+        commitMessage: { type: string, maxLength: 512 }
+        contentDigest: { type: string }
+        recommendedModel: { $ref: '#/components/schemas/RecommendedModel' }
+
+    CreateProjectDraftRequest:
+      type: object
+      oneOf:
+        - required: [sourceVersionNumber]
+        - required: [promptSource]
+        - required: [snippetSource]
+      properties:
+        sourceVersionNumber: { type: integer, minimum: 1, description: '由 Prompt Studio 读取该版本源码重建草稿（不直接调用 artifact-go SourceVersionID）' }
+        promptSource: { $ref: '#/components/schemas/PromptSourcePayload' }
+        snippetSource: { $ref: '#/components/schemas/SnippetSourcePayload' }
+
+    UpdateProjectDraftRequest:
+      type: object
+      required: [expectedRevision]
+      oneOf:
+        - required: [promptSource]
+        - required: [snippetSource]
+      properties:
+        expectedRevision: { type: integer, minimum: 1 }
+        promptSource: { $ref: '#/components/schemas/PromptSourcePayload' }
+        snippetSource: { $ref: '#/components/schemas/SnippetSourcePayload' }
+
+    ProjectDraft:
+      type: object
+      required: [draftID, assetID, kind, revision, updatedAt]
+      properties:
+        draftID: { type: string }
+        assetID: { type: string }
+        kind: { $ref: '#/components/schemas/AssetKind' }
+        revision: { type: integer, minimum: 1 }
+        promptSource: { $ref: '#/components/schemas/PromptSourcePayload' }
+        snippetSource: { $ref: '#/components/schemas/SnippetSourcePayload' }
+        createdBy: { type: string, description: '取自 artifact-go 草稿 annotations.createdBy' }
+        updatedAt: { type: string, format: date-time }
+
+    DraftSummaryListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [draftID, revision, updatedAt]
+            properties:
+              draftID: { type: string }
+              revision: { type: integer }
+              createdBy: { type: string, description: '取自 artifact-go 草稿 annotations.createdBy' }
+              updatedAt: { type: string, format: date-time }
+        nextCursor: { type: string }
+
+    PublishProjectVersionRequest:
+      type: object
+      dependentRequired:
+        draftID: [expectedDraftRevision]
+        expectedDraftRevision: [draftID]
+      oneOf:
+        - required: [draftID, expectedDraftRevision]
+        - required: [promptSource]
+        - required: [snippetSource]
+      properties:
+        draftID: { type: string }
+        expectedDraftRevision: { type: integer, minimum: 1 }
+        promptSource: { $ref: '#/components/schemas/PromptSourcePayload' }
+        snippetSource: { $ref: '#/components/schemas/SnippetSourcePayload' }
+        commitMessage: { type: string, maxLength: 512, description: '本次版本变更说明（可选）' }
+        deleteDraftAfterPublish: { type: boolean, default: true }
+
+    ProjectVersion:
+      type: object
+      required: [assetID, kind, versionID, number, versionURI, publishedAt]
+      properties:
+        assetID: { type: string }
+        kind: { $ref: '#/components/schemas/AssetKind' }
+        versionID: { type: string }
+        number: { type: integer, minimum: 1 }
+        versionURI: { type: string }
+        promptPayload: { $ref: '#/components/schemas/PromptVersionPayload' }
+        snippetPayload: { $ref: '#/components/schemas/SnippetVersionPayload' }
+        createdBy: { type: string }
+        publishedAt: { type: string, format: date-time }
+
+    PublishProjectVersionResponse:
+      type: object
+      required: [version, draftRetained]
+      properties:
+        version: { $ref: '#/components/schemas/ProjectVersion' }
+        draftRetained: { type: boolean }
+
+    VersionSummaryListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [versionID, number, versionURI, publishedAt]
+            properties:
+              versionID: { type: string }
+              number: { type: integer }
+              versionURI: { type: string }
+              commitMessage: { type: string }
+              createdBy: { type: string }
+              publishedAt: { type: string, format: date-time }
+        nextCursor: { type: string }
+
+    # --- 依赖、渲染、别名与审计 ---
+    DependentEntry:
+      type: object
+      required: [promptAssetID, promptName, promptVersion, snippetAlias, snippetVersionURI]
+      properties:
+        projectID: { type: string, description: '租户级资产省略此字段' }
+        promptAssetID: { type: string }
+        promptName: { type: string }
+        promptVersion: { type: integer }
+        aliases:
+          type: array
+          items: { $ref: '#/components/schemas/AliasEnum' }
+          description: 该版本当前挂载的环境别名列表（非空表示处于活跃环境）
+        snippetAlias: { type: string }
+        snippetVersionURI: { type: string }
+
+    DependentsResponse:
+      type: object
+      required: [activeItems, historicalItems]
+      properties:
+        activeItems:
+          type: array
+          items: { $ref: '#/components/schemas/DependentEntry' }
+          description: 当前 staging/preview/production 指向的版本正在引用该片段的条目
+        historicalItems:
+          type: array
+          items: { $ref: '#/components/schemas/DependentEntry' }
+          description: 仅历史版本引用该片段的条目
+
+    ResolvePromptRequest:
+      type: object
+      oneOf:
+        - required: [versionNumber]
+        - required: [alias]
+      properties:
+        versionNumber: { type: integer, minimum: 1 }
+        alias: { $ref: '#/components/schemas/AliasEnum' }
+
+    CompatibilityPreviewRequest:
+      type: object
+      required: [targetVersion]
+      properties:
+        targetVersion: { type: integer, minimum: 1 }
+
+    CompatibilityIssue:
+      type: object
+      required: [code, field, message]
+      properties:
+        code: { type: string }
+        field: { type: string }
+        message: { type: string }
+
+    CompatibilityPreviewResponse:
+      type: object
+      required: [compatible, breakingChanges, warnings]
+      properties:
+        currentVersion: { type: ['integer', 'null'] }
+        targetVersion: { type: integer }
+        compatible: { type: boolean }
+        breakingChanges:
+          type: array
+          items: { $ref: '#/components/schemas/CompatibilityIssue' }
+        warnings:
+          type: array
+          items: { $ref: '#/components/schemas/CompatibilityIssue' }
+          description: 含 outputSchema 变更等非阻塞提示
+
+    ResolveAuditRequest:
+      type: object
+      required: [resolvedStatus, reason]
+      properties:
+        resolvedStatus:
+          type: string
+          enum: [succeeded, failed]
+        toAliasRevision: { type: ['integer', 'null'], minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 512 }
+
+    RenderPromptRequest:
+      type: object
+      oneOf:
+        - required: [versionNumber]
+        - required: [draftID]
+        - required: [alias]
+      properties:
+        versionNumber: { type: integer, minimum: 1, description: '与 draftID / alias 三选一' }
+        draftID: { type: string }
+        alias: { $ref: '#/components/schemas/AliasEnum' }
+        variables:
+          type: object
+          additionalProperties: true
+        placeholders:
+          type: object
+          description: 仅 promptType=chat 时可用，key 为 placeholder 名称，value 为消息数组
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              required: [role, content]
+              properties:
+                role: { type: string }
+                content: { type: string }
+
+    RenderPromptResponse:
+      type: object
+      required: [promptType, variablesDigest]
+      properties:
+        promptType: { $ref: '#/components/schemas/PromptType' }
+        systemPrompt: { type: string, description: 'promptType=text 时返回' }
+        messages:
+          type: array
+          description: 'promptType=chat 时返回'
+          items:
+            type: object
+            required: [role, content]
+            properties:
+              role: { type: string }
+              content: { type: string }
+        outputSchema:
+          type: object
+          description: '如该版本定义了结构化输出 Schema，则透传返回'
+        variablesDigest: { type: string }
+
+    AliasEntry:
+      type: object
+      required: [alias, revision]
+      properties:
+        alias: { $ref: '#/components/schemas/AliasEnum' }
+        revision: { type: integer, minimum: 0 }
+        versionNumber: { type: ['integer', 'null'] }
+        versionID: { type: ['string', 'null'] }
+        versionURI: { type: ['string', 'null'] }
+        updatedAt: { type: ['string', 'null'], format: date-time }
+
+    AliasListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AliasEntry' }
+
+    PromoteAliasRequest:
+      type: object
+      required: [targetVersion]
+      properties:
+        targetVersion: { type: integer, minimum: 1 }
+        force: { type: boolean, default: false, description: '跳过兼容拦截，需所选作用域的 manage 权限且 reason 必填' }
+        reason: { type: string, maxLength: 512 }
+
+    RollbackAliasRequest:
+      type: object
+      required: [targetVersion, reason]
+      properties:
+        targetVersion: { type: integer, minimum: 1 }
+        force: { type: boolean, default: false, description: '跳过反向兼容拦截，需所选作用域的 manage 权限' }
+        reason: { type: string, minLength: 1, maxLength: 512 }
+
+    ReleaseAudit:
+      type: object
+      required: [id, tenantID, assetID, alias, action, status, toVersion, force, actorID, requestKey, createdAt]
+      properties:
+        id: { type: string }
+        tenantID: { type: string }
+        projectID: { type: string, description: '租户级资产省略此字段' }
+        assetID: { type: string }
+        alias: { $ref: '#/components/schemas/AliasEnum' }
+        action:
+          type: string
+          enum: [promote, rollback]
+          description: '动作类型；是否跳过兼容检查由 force 字段表示'
+        status:
+          type: string
+          enum: [pending, succeeded, failed, unknown]
+        leaseUntil: { type: ['string', 'null'], format: date-time, description: 'pending 租约截止时间，超过此时间才允许核对' }
+        fromVersion: { type: ['integer', 'null'] }
+        fromAliasRevision: { type: integer, minimum: 0 }
+        toVersion: { type: integer, minimum: 1 }
+        toAliasRevision: { type: ['integer', 'null'] }
+        force: { type: boolean }
+        reason: { type: string }
+        actorID: { type: string }
+        requestKey: { type: string }
+        createdAt: { type: string, format: date-time }
+        resolvedAt: { type: ['string', 'null'], format: date-time }
+
+    ReleaseAuditListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ReleaseAudit' }
+        nextCursor: { type: string }
