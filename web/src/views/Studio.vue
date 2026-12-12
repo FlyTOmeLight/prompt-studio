@@ -11,7 +11,9 @@ import type { Asset, Draft, DraftSummary } from "../types/prompt";
 import { fields, source, emptySource, type Editor } from "./editor";
 import Modal from "../components/Modal.vue";
 import SourceEditor from "../components/SourceEditor.vue";
+import Playground from "./Playground.vue";
 import Preview from "../components/Preview.vue";
+const showPlayground = ref(false);
 const { asset, scope, api } = defineProps<{
   asset: Asset;
   scope: Scope;
@@ -199,6 +201,18 @@ async function submit() {
     <div v-if="conflict" class="notice">
       修订冲突（409）。本地编辑已保留，请复制修改后刷新草稿再合并。
     </div>
+    <template v-if="active && form && asset.kind === 'prompt'">
+      <button class="end" @click="showPlayground = !showPlayground">
+        {{ showPlayground ? "收起调试" : "调试当前编辑" }}
+      </button>
+      <Playground
+        v-if="showPlayground"
+        :key="active.draftID"
+        :api="api"
+        :asset="asset"
+        :editor="form"
+      />
+    </template>
     <fieldset
       v-if="active && form"
       :disabled="busy"

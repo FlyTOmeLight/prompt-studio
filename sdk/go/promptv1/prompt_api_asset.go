@@ -25,6 +25,7 @@ type CreateAssetRequest struct {
 	PromptType       json.RawMessage   `json:"promptType,omitempty" swaggertype:"string" enums:"text,chat"` // PromptType is text or chat for prompts and omitted for snippets.
 	Name             string            `json:"name" binding:"required,max=128"`                             // Name is unique by kind in the selected scope, case-insensitively.
 	Description      string            `json:"description" binding:"max=1024"`                              // Description describes how the asset is used.
+	ProdRequireEval  *bool             `json:"prodRequireEval,omitempty"`                                   // Requires manage access when supplied.
 	ProdRequireAdmin bool              `json:"prodRequireAdmin"`                                            // ProdRequireAdmin requires manage access for production releases.
 	Labels           map[string]string `json:"labels"`                                                      // Labels are caller-defined metadata.
 }
@@ -44,7 +45,7 @@ type UpdateAssetRequest struct {
 	Description      *string            `json:"description" binding:"omitempty,max=1024"` // Description replaces the current description.
 	Labels           *map[string]string `json:"labels"`                                   // Labels replace the current labels.
 	ProdRequireAdmin *bool              `json:"prodRequireAdmin"`                         // ProdRequireAdmin changes the production release permission requirement.
-	ProdRequireEval  *bool              `json:"prodRequireEval"`                          // ProdRequireEval can be disabled. Enabling it is unavailable in M1.
+	ProdRequireEval  *bool              `json:"prodRequireEval"`                          // ProdRequireEval requires passing evaluation evidence for production promotion.
 }
 
 // AssetResponse describes a tenant- or project-scoped prompt or snippet.

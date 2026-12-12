@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/FlyTOmeLight/forge-tenant-api/sdk/go/tenantv1"
@@ -57,6 +58,10 @@ func (c *Controller) RegisterRoutes(parent *core.RouterGroup) {
 		}
 	}
 	r, w, m := auth(tenantv1.AccessRead), auth(tenantv1.AccessWrite), auth(tenantv1.AccessManage)
+	parent.POST("/v1/playground/run", r, c.RunPlayground)
+	g.POST("/:id/versions/:number/evals/golden", w, c.RunGoldenEval)
+	g.GET("/:id/versions/:number/evals", r, c.ListVersionEvals)
+	g.GET("/:id/evals/:evalID", r, c.GetEvalRun)
 	g.POST("", w, c.CreateAsset)
 	g.GET("", r, c.ListAssets)
 	g.GET("/:id", r, c.GetAsset)
@@ -447,6 +452,7 @@ func (c *Controller) CheckCompatibility(ctx *core.Context) {
 }
 
 // @Summary Promote a version to an alias
+// @Description When prodRequireEval is enabled, production requires a passed run for the target version. Missing or invalid evidence returns 409 EvalGateFailed unless a manager forces promotion with a reason.
 // @Tags prompts
 // @Security BearerAuth
 // @Param x-forge-tenant-id header string true "Tenant scope selection"
@@ -507,3 +513,72 @@ func (c *Controller) ListAudits(ctx *core.Context) { query(c, ctx, c.service.lis
 // @Failure 401,403,404,409,422,500,503 {object} apierr.Error
 // @Router /v1/prompts/{id}/audits/{auditID}/resolve [post]
 func (c *Controller) ResolveAudit(ctx *core.Context) { bodyPath(c, ctx, true, c.service.resolveAudit) }
+
+// Golden sets with a baseline can need 200 calls. At the default concurrency
+// and timeout that permits 50 minutes of inference. Leave M1 deadlines intact.
+func inferenceDeadline(ctx *core.Context) {
+	_ = http.NewResponseController(ctx.Writer).SetWriteDeadline(time.Now().Add(time.Hour))
+}
+
+// @Summary Compare rendered prompts across models
+// @Tags evaluations
+// @Security BearerAuth
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Optional project scope"
+// @Description Missing LLM configuration or complete inference outage returns 503 LLMUnavailable. Partial errors are included in the response.
+// @Param request body promptv1.PlaygroundRunRequest true "Request body"
+// @Success 200 {object} promptv1.PlaygroundRunResponse
+// @Failure 400,413 {object} promptv1.ValidationErrorResponse
+// @Failure 401,403,404,409,422,500,503 {object} apierr.Error
+// @Router /v1/playground/run [post]
+func (c *Controller) RunPlayground(ctx *core.Context) {
+	inferenceDeadline(ctx)
+	body(c, ctx, 200, false, c.service.runPlayground)
+}
+
+// @Summary Evaluate a published prompt against a golden set
+// @Tags evaluations
+// @Security BearerAuth
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Optional project scope"
+// @Param id path string true "Asset ID"
+// @Param number path integer true "Version number" minimum(1)
+// @Param Idempotency-Key header string true "Idempotency key" minlength(1) maxlength(64)
+// @Description Missing LLM configuration or complete inference outage returns 503 LLMUnavailable. Partial errors are included in the response.
+// @Param request body promptv1.GoldenEvalRequest true "Request body"
+// @Success 200 {object} promptv1.EvalRunResponse
+// @Failure 400,413 {object} promptv1.ValidationErrorResponse
+// @Failure 401,403,404,409,422,500,503 {object} apierr.Error
+// @Router /v1/prompts/{id}/versions/{number}/evals/golden [post]
+func (c *Controller) RunGoldenEval(ctx *core.Context) {
+	inferenceDeadline(ctx)
+	bodyPath(c, ctx, true, c.service.runGoldenEval)
+}
+
+// @Summary List evaluations for a published version
+// @Tags evaluations
+// @Security BearerAuth
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Optional project scope"
+// @Param id path string true "Asset ID"
+// @Param number path integer true "Version number" minimum(1)
+// @Param limit query integer false "Page size" default(20) minimum(1) maximum(100)
+// @Param cursor query string false "Cursor from a previous page"
+// @Success 200 {object} promptv1.ListVersionEvalsResponse
+// @Failure 400,413 {object} promptv1.ValidationErrorResponse
+// @Failure 401,403,404,409,422,500,503 {object} apierr.Error
+// @Router /v1/prompts/{id}/versions/{number}/evals [get]
+func (c *Controller) ListVersionEvals(ctx *core.Context) { query(c, ctx, c.service.listVersionEvals) }
+
+// @Summary Read evaluation and case results
+// @Tags evaluations
+// @Security BearerAuth
+// @Param x-forge-tenant-id header string true "Tenant scope selection"
+// @Param x-forge-project-id header string false "Optional project scope"
+// @Param id path string true "Asset ID"
+// @Param evalID path string true "Evaluation run ID"
+// @Success 200 {object} promptv1.EvalRunResponse
+// @Failure 400,413 {object} promptv1.ValidationErrorResponse
+// @Failure 401,403,404,409,422,500,503 {object} apierr.Error
+// @Router /v1/prompts/{id}/evals/{evalID} [get]
+func (c *Controller) GetEvalRun(ctx *core.Context) { query(c, ctx, c.service.getEvalRun) }

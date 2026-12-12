@@ -1,4 +1,4 @@
-// Only the two upstream services are simulated. Prompt Studio owns validation,
+// Only the upstream services are simulated. Prompt Studio owns validation,
 // compilation, projection, authorization checks and release history.
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -18,6 +18,22 @@ export function peers() {
       req.setEncoding("utf8");
       for await (const part of req) text += part;
       const body = JSON.parse(text || "{}");
+      if (pathname === "/chat/completions" && method === "POST") {
+        if (!body.messages?.length || !body.model)
+          return fail(400, "InvalidInput");
+        return send(200, {
+          model: body.model,
+          choices: [
+            {
+              message: {
+                content: body.model + " / " + body.messages[0].content,
+              },
+              finish_reason: "stop",
+            },
+          ],
+          usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 },
+        });
+      }
       if (pathname === "/internal/v1/scope/resolve") {
         if (body.api_key !== "e2e-token" || body.tenant_id !== "tenant")
           return fail(401, "Unauthorized");

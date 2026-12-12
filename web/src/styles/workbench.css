@@ -322,7 +322,9 @@ dialog {
 }
 nav {
   display: flex;
-  gap: 23px;
+  flex-wrap: wrap;
+  row-gap: 0;
+  column-gap: 23px;
 }
 nav button {
   border: none;

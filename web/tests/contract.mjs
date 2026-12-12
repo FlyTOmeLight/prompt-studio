@@ -2,11 +2,19 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import ts from "typescript";
 
-// Count successful requests against the checked-in M1 route templates.
+// Count successful requests against the checked-in API route templates.
 export function coverage(page) {
-  const { paths } = JSON.parse(
+  const { paths, definitions } = JSON.parse(
     readFileSync("../doc/openapi/swagger.json", "utf8"),
   );
+  assert.deepEqual(definitions["promptv1.PlaygroundRunRequest"].required, [
+    "targets",
+  ]);
+  assert.deepEqual(definitions["promptv1.GoldenEvalCase"].required.sort(), [
+    "grader",
+    "id",
+  ]);
+  console.log("PASS Swagger requires targets, id and grader");
   const operations = Object.entries(paths).flatMap(([path, methods]) =>
     Object.keys(methods).map((method) => ({
       method: method.toUpperCase(),
@@ -42,7 +50,7 @@ export function coverage(page) {
     console.log(
       "PASS",
       operations.length,
-      "M1 operations with 2xx responses, authorization, tenant and mutation idempotency headers",
+      "API operations with 2xx responses, authorization, tenant and mutation idempotency headers",
     );
   };
 }

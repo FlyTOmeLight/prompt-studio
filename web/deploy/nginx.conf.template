@@ -7,6 +7,12 @@ server {
 
     location = /healthz { return 200 "ok\n"; }
     location /internal/ { return 404; }
+    location ~ ^/v1/(playground/run|prompts/[^/]+/versions/[0-9]+/evals/golden)$ {
+        proxy_pass ${PROMPT_STUDIO_UPSTREAM};
+        proxy_read_timeout 3600s;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
     location /v1/ {
         proxy_pass ${PROMPT_STUDIO_UPSTREAM};
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

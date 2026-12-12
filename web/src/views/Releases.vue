@@ -24,6 +24,13 @@ const chosen = ref<Alias>(),
   action = ref<Action>("promote"),
   target = ref<number>(),
   check = ref<Compatibility>();
+const evalRunId = ref("");
+const gated = computed(
+  () =>
+    chosen.value?.alias === "production" &&
+    asset.prodRequireEval &&
+    action.value === "promote",
+);
 const force = ref(false),
   reason = ref(""),
   unknown = ref<Audit>(),
@@ -31,6 +38,21 @@ const force = ref(false),
   revision = ref<number | "">("");
 const changes = computed(() =>
   audits.value.filter((a) => a.status === "unknown"),
+);
+function rollbackVersions(alias: Alias) {
+  const released = new Set(
+    audits.value
+      .filter((a) => a.alias === alias.alias && a.status === "succeeded")
+      .map((a) => a.toVersion),
+  );
+  return versions.value.filter(
+    (v) => v.number !== alias.versionNumber && released.has(v.number),
+  );
+}
+const options = computed(() =>
+  action.value === "rollback" && chosen.value
+    ? rollbackVersions(chosen.value)
+    : versions.value,
 );
 const blocked = computed(
   () =>
@@ -61,8 +83,8 @@ function open(alias: Alias, act: Action) {
   force.value = false;
   reason.value = "";
   target.value =
-    versions.value.find((v) => v.number !== alias.versionNumber)?.number ??
-    versions.value[0]?.number;
+    options.value.find((v) => v.number !== alias.versionNumber)?.number ??
+    options.value[0]?.number;
 }
 watch(
   [chosen, target],
@@ -70,6 +92,7 @@ watch(
     let live = true;
     cleanup(() => (live = false));
     check.value = undefined;
+    evalRunId.value = "";
     modalError.value = "";
     force.value = false;
     if (!a || !v) return;
@@ -95,6 +118,7 @@ async function submit() {
     if (chosen.value && check.value && !blocked.value) {
       await api.release(chosen.value.alias, action.value, {
         targetVersion: check.value.targetVersion,
+        evalRunId: (gated.value && evalRunId.value) || undefined,
         force: force.value,
         reason: reason.value,
       });
@@ -136,6 +160,11 @@ async function submit() {
       >
         <div class="row">
           <h2>{{ a.alias }}</h2>
+          <span
+            v-if="a.alias === 'production' && asset.prodRequireEval"
+            class="pill amber"
+            >需通过评测</span
+          >
           <span class="pill end" :class="{ green: a.versionNumber }">{{
             a.versionNumber ? "v" + a.versionNumber : "未设置"
           }}</span>
@@ -155,7 +184,7 @@ async function submit() {
             提升版本
           </button>
           <button
-            :disabled="busy || !a.versionNumber || versions.length < 2"
+            :disabled="busy || !a.versionNumber || !rollbackVersions(a).length"
             @click="open(a, 'rollback')"
           >
             回滚
@@ -182,6 +211,7 @@ async function submit() {
               <th>版本</th>
               <th>状态</th>
               <th>操作者</th>
+              <th>评测 ID</th>
               <th>原因</th>
             </tr>
           </thead>
@@ -212,6 +242,9 @@ async function submit() {
                 >
               </td>
               <td>{{ a.actorID }}</td>
+              <td>
+                <code>{{ a.evalRunId || "—" }}</code>
+              </td>
               <td>{{ a.reason }} {{ a.resolutionReason }}</td>
             </tr>
           </tbody>
@@ -237,7 +270,7 @@ async function submit() {
     >
       <label
         >目标版本<select v-model="target">
-          <option v-for="v in versions" :key="v.number" :value="v.number">
+          <option v-for="v in options" :key="v.number" :value="v.number">
             v{{ v.number }} {{ v.commitMessage }}
           </option>
         </select></label
@@ -258,7 +291,15 @@ async function submit() {
         <p class="notice" v-for="i in check.warnings" :key="i.code + i.field">
           {{ i.field }} · {{ i.code }} · {{ i.message }}
         </p>
-        <label class="check" v-if="!check.compatible"
+        <label v-if="gated"
+          >评测 ID（可选）<input
+            v-model.trim="evalRunId"
+            placeholder="默认使用目标版本最近通过的评测"
+        /></label>
+        <p class="notice" v-if="gated">
+          请先在「评测」中验证目标版本。强制切换需要管理权限和操作原因。
+        </p>
+        <label class="check" v-if="!check.compatible || gated"
           ><input
             type="checkbox"
             v-model="force"

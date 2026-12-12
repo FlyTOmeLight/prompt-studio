@@ -28,6 +28,7 @@ func Init(ctx context.Context, db *gorm.DB) error {
 		for _, index := range []string{
 			table.PromptAssetTenantNameIndex,
 			table.PromptAssetProjectNameIndex,
+			table.PromptEvalRequestIndex,
 			table.PromptReleaseAuditInflightIndex,
 		} {
 			if err := tx.Exec(index).Error; err != nil {

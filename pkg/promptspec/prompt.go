@@ -135,7 +135,7 @@ func CompilePrompt(
 	}
 	v := PromptVersionPayload{PromptSourcePayload: s, CommitMessage: opts.CommitMessage}
 	expand := func(src, path, outPath string) (string, error) {
-		text, err := transform(src, path, nil, &c)
+		text, err := transform(src, path, nil, &c, c.remaining)
 		if err != nil {
 			return "", err
 		}
@@ -250,18 +250,18 @@ type expansion struct {
 	remaining              int
 }
 
-func transform(src, path string, values map[string]any, c *expansion) (string, error) {
+func transform(src, path string, values map[string]any, c *expansion, limit int) (string, error) {
 	tokens, err := scanTemplate(src, path)
 	if err != nil {
 		return "", err
 	}
 	var out strings.Builder
 	var expected []token
-	pos, limit := 0, math.MaxInt
+	pos := 0
+	tooLarge := PayloadTooLarge.at(path, "rendered prompt exceeds byte limit")
 	if c != nil {
-		limit = c.remaining
+		tooLarge = PayloadTooLarge.at(path, "compiled prompt exceeds 128 KiB")
 	}
-	tooLarge := PayloadTooLarge.at(path, "compiled prompt exceeds 128 KiB")
 	for _, t := range tokens {
 		text, at := src[t.start:t.end], out.Len()+t.start-pos
 		if at > limit {
@@ -291,7 +291,11 @@ func transform(src, path string, values map[string]any, c *expansion) (string, e
 		case values[t.name] == nil:
 			return "", InvalidPromptVariables.at("variables."+t.name, "variable is missing or null")
 		default:
-			text = formatValue(values[t.name])
+			var fits bool
+			text, fits = formatValue(values[t.name], limit-at)
+			if !fits {
+				return "", tooLarge
+			}
 		}
 		if len(text) > limit-at {
 			return "", tooLarge
@@ -321,7 +325,7 @@ func RenderText(p PromptVersionPayload, defaults, values map[string]any) (string
 	if p.PromptType != TypeText {
 		return "", RenderManifest{}, InvalidParameter.at("promptType", "RenderText requires a text prompt")
 	}
-	out, m, err := render(p, defaults, values, nil)
+	out, m, err := RenderBounded(p, defaults, values, nil, math.MaxInt)
 	if err != nil {
 		return "", m, err
 	}
@@ -335,11 +339,13 @@ func RenderChat(
 	if p.PromptType != TypeChat {
 		return nil, RenderManifest{}, InvalidParameter.at("promptType", "RenderChat requires a chat prompt")
 	}
-	return render(p, defaults, values, slots)
+	return RenderBounded(p, defaults, values, slots, math.MaxInt)
 }
 
-func render(
-	p PromptVersionPayload, defaults, values map[string]any, slots map[string][]RenderedMessage,
+// RenderBounded renders text as a system message or expands chat messages.
+// The byte limit includes every role and content, including placeholder history.
+func RenderBounded(
+	p PromptVersionPayload, defaults, values map[string]any, slots map[string][]RenderedMessage, limit int,
 ) ([]RenderedMessage, RenderManifest, error) {
 	var zero RenderManifest
 	bad := InvalidPromptVariables.at
@@ -362,8 +368,14 @@ func render(
 			if m.Required && history == nil {
 				return nil, zero, bad(path, "required placeholder is missing")
 			}
-			if slices.ContainsFunc(history, func(m RenderedMessage) bool { return !messageRole(m.Role) }) {
-				return nil, zero, bad(path, "invalid message role")
+			for _, h := range history {
+				if !messageRole(h.Role) {
+					return nil, zero, bad(path, "invalid message role")
+				}
+				if len(h.Role)+len(h.Content) > limit {
+					return nil, zero, PayloadTooLarge.at(path, "rendered prompt exceeds byte limit")
+				}
+				limit -= len(h.Role) + len(h.Content)
 			}
 			out = append(out, history...)
 			continue
@@ -372,10 +384,18 @@ func render(
 		if p.PromptType == TypeChat {
 			path = fmt.Sprintf("compiledMessages[%d].template", i)
 		}
-		text, err := transform(m.Template, path, merged, nil)
+		if p.PromptType == TypeText {
+			m.Role = RoleSystem
+		}
+		if len(m.Role) > limit {
+			return nil, zero, PayloadTooLarge.at(path, "rendered prompt exceeds byte limit")
+		}
+		limit -= len(m.Role)
+		text, err := transform(m.Template, path, merged, nil, limit)
 		if err != nil {
 			return nil, zero, err
 		}
+		limit -= len(text)
 		out = append(out, RenderedMessage{Role: m.Role, Content: text})
 	}
 	digest, err := VariablesDigest(merged)
@@ -456,23 +476,31 @@ func scanSnippet(text string) ([]token, error) {
 	return tokens, err
 }
 
-func formatValue(value any) string {
+func formatValue(value any, limit int) (string, bool) {
 	switch v := variableValue(value, false).(type) {
 	case string:
-		return v
+		return v, true
 	case bool:
-		return strconv.FormatBool(v)
+		return strconv.FormatBool(v), true
 	case float64:
 		text, _ := jcs.NumberToJSON(v)
-		return text
+		return text, true
 	case []any:
+		// Check separators and contents before allocating a joined string.
+		limit -= max(0, len(v)-1)
+		for _, s := range v {
+			limit -= len(s.(string))
+			if limit < 0 {
+				return "", false
+			}
+		}
 		items := make([]string, len(v))
 		for i, s := range v {
 			items[i] = s.(string)
 		}
-		return strings.Join(items, "\n")
+		return strings.Join(items, "\n"), true
 	}
-	return ""
+	return "", true
 }
 
 // ScanSecrets reports a credential type without exposing the matched value.

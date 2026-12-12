@@ -20,6 +20,7 @@ export interface Metadata {
   description: string;
   labels: Record<string, string>;
   prodRequireAdmin: boolean;
+  prodRequireEval?: boolean;
 }
 export type NewAsset = Metadata &
   (
@@ -172,11 +173,13 @@ export interface Compatibility {
   warnings: Issue[];
 }
 export interface ReleaseRequest {
+  evalRunId?: string;
   targetVersion: number;
   force: boolean;
   reason: string;
 }
 export interface Audit {
+  evalRunId?: string;
   id: string;
   tenantID: string;
   projectID?: string;
@@ -197,6 +200,90 @@ export interface Audit {
   createdAt: string;
   resolvedAt: string | null;
 }
+export type PlaygroundTarget = { label?: string } & (
+  | ({ assetID: string } & (Selector | { draftID: string }))
+  | { promptType: PromptType; promptSource: PromptSource }
+);
+export interface PlaygroundRequest {
+  targets: PlaygroundTarget[];
+  models?: {
+    model: string;
+    temperature?: number;
+    maxTokens?: number;
+    topP?: number;
+  }[];
+  variables: JsonObject;
+  placeholders?: Record<string, RenderedMessage[]>;
+  userInput?: string;
+}
+export interface PlaygroundCell {
+  targetIndex: number;
+  targetLabel: string;
+  model: string;
+  renderedText?: string;
+  renderedMessages?: RenderedMessage[];
+  manifest?: RenderResult["manifest"];
+  output?: string;
+  finishReason?: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  latencyMs: number;
+  error?: string;
+}
+export interface GoldenEvalCase {
+  id: string;
+  variables?: JsonObject;
+  placeholders?: Record<string, RenderedMessage[]>;
+  userInput?: string;
+  grader: "exact_match" | "contains" | "regex" | "json_schema" | "non_empty";
+  expected?: string;
+  expectedSchema?: JsonObject;
+  caseInsensitive?: boolean;
+}
+export type GoldenEvalRequest = {
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  passThreshold?: number;
+  baselineVersion?: number;
+} & ({ cases: GoldenEvalCase[] } | { datasetURI: string });
+export interface EvalRun {
+  id: string;
+  assetID: string;
+  versionNumber: number;
+  versionURI: string;
+  baselineVersionURI?: string;
+  datasetURI?: string;
+  source: string;
+  status: "running" | "passed" | "failed" | "error" | "insufficient_evidence";
+  createdAt: string;
+  finishedAt?: string;
+  createdBy: string;
+  summary: {
+    error?: string;
+    llmCalls: number;
+    llmSuccesses: number;
+    model: string;
+    passThreshold: number;
+    passRate: number;
+    passedCount: number;
+    failedCount: number;
+    errorCount: number;
+    baselinePassRate?: number;
+    passRateDelta?: number;
+    results?: {
+      id: string;
+      grader: string;
+      passed: boolean;
+      output?: string;
+      error?: string;
+      baselinePassed?: boolean;
+      baselineError?: string;
+    }[];
+  };
+}
+
 export interface Resolution {
   resolvedStatus: "succeeded" | "failed";
   reason: string;

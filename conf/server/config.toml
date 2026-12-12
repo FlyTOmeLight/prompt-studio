@@ -32,3 +32,13 @@ Endpoint = "${env: PROMPT_STUDIO_ARTIFACT_ENDPOINT}"
 ServiceAPIKey = "${env: PROMPT_STUDIO_ARTIFACT_SERVICE_API_KEY}"
 Timeout = "30s"
 PutAliasTimeout = "15s"
+
+# Optional OpenAI-compatible endpoint including /v1. With no BaseURL, inference returns 503 LLMUnavailable.
+# Mixed upstream failures are reported per cell or case. All-upstream failure returns 503.
+[LLM]
+BaseURL = "${env: PROMPT_STUDIO_LLM_BASE_URL:}"
+APIKey = "${env: PROMPT_STUDIO_LLM_API_KEY:}"
+DefaultModel = "${env: PROMPT_STUDIO_LLM_DEFAULT_MODEL:}"
+AllowedModels = []
+Timeout = "60s"
+MaxConcurrency = 4
