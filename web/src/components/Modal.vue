@@ -1,53 +1,38 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
 defineProps<{
+  open: boolean;
   title: string;
-  busy?: boolean;
-  error?: string;
-  confirm?: string;
-  disabled?: boolean;
-  danger?: boolean;
+  large?: boolean;
 }>();
-defineEmits<{ close: []; submit: [] }>();
-const dialog = ref<HTMLDialogElement>();
-onMounted(() => dialog.value?.showModal());
+const emit = defineEmits<{ close: [] }>();
 </script>
+
 <template>
-  <dialog
-    ref="dialog"
-    :aria-label="title"
-    @cancel.prevent="!busy && $emit('close')"
-  >
-    <form class="stack" @submit.prevent="!busy && !disabled && $emit('submit')">
-      <div class="row">
-        <h2>{{ title }}</h2>
+  <div v-if="open" class="overlay" @click.self="emit('close')">
+    <div
+      class="modal"
+      :class="{ 'modal-lg': large }"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="title"
+    >
+      <div class="modal-head">
+        <div class="modal-title">{{ title }}</div>
         <button
-          class="ghost end"
           type="button"
-          aria-label="关闭"
-          :disabled="busy"
-          @click="$emit('close')"
+          class="btn btn-ghost btn-sm"
+          aria-label="关闭弹窗"
+          @click="emit('close')"
         >
-          ×
+          ✕
         </button>
       </div>
-      <fieldset :disabled="busy" class="stack"><slot /></fieldset>
-      <div v-if="error" class="alert" role="alert">{{ error }}</div>
-      <footer class="row">
-        <button
-          class="end"
-          type="button"
-          :disabled="busy"
-          @click="$emit('close')"
-        >
-          取消</button
-        ><button
-          :disabled="busy || disabled"
-          :class="danger ? 'danger' : 'primary'"
-        >
-          {{ busy ? "处理中…" : confirm || "确认" }}
-        </button>
-      </footer>
-    </form>
-  </dialog>
+      <div class="modal-body">
+        <slot />
+      </div>
+      <div v-if="$slots.footer" class="modal-foot">
+        <slot name="footer" />
+      </div>
+    </div>
+  </div>
 </template>
