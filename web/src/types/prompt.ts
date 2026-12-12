@@ -184,8 +184,12 @@ export interface Audit {
   tenantID: string;
   projectID?: string;
   assetID: string;
-  alias: Environment;
-  action: Action;
+  alias: Environment | `agent:${string}`;
+  action: Action | AgentAction;
+  targetAgentID?: string;
+  canaryWeight?: number;
+  forceMigrateActiveSessions?: boolean;
+  subAgentName?: string;
   status: "pending" | "succeeded" | "failed" | "unknown";
   leaseUntil: string | null;
   fromVersion: number | null;
@@ -288,4 +292,58 @@ export interface Resolution {
   resolvedStatus: "succeeded" | "failed";
   reason: string;
   toAliasRevision?: number;
+}
+
+export type AgentAction =
+  | "agent_canary_start"
+  | "agent_canary_adjust"
+  | "agent_canary_promote"
+  | "agent_canary_rollback";
+export interface AgentRolloutRequest {
+  agentID: string;
+  action: AgentAction;
+  expectedRolloutRevision: number;
+  targetVersion?: number;
+  subAgentName?: string;
+  promptDefaults?: JsonObject;
+  canaryWeight: number;
+  forceMigrateActiveSessions?: boolean;
+  force?: boolean;
+  reason?: string;
+  evalRunId?: string;
+}
+export interface AgentRolloutResponse {
+  audit: Audit;
+  agent: {
+    id: string;
+    publishedVersion: number;
+    latestVersion: number;
+    canaryVersion: number | null;
+    canaryWeight: number;
+    rolloutRevision: number;
+  } | null;
+  migratedSessions?: number | null;
+}
+export interface PromptMetricGroup {
+  artifactID: string;
+  promptVersion: string;
+  agentID: string;
+  agentVersion: string;
+  routingBucket: string;
+  runCount: number;
+  completedCount: number;
+  failedCount: number;
+  canceledCount: number;
+  successRate: number;
+  p50DurationMs: number;
+  p95DurationMs: number;
+  totalTokens: number;
+  totalCostUSD: number;
+}
+export interface PromptMetricsResponse {
+  assetID: string;
+  artifactID: string;
+  since: string;
+  until: string;
+  items: PromptMetricGroup[];
 }

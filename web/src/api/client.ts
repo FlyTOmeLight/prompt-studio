@@ -1,5 +1,8 @@
 import type {
   Action,
+  AgentRolloutRequest,
+  AgentRolloutResponse,
+  PromptMetricsResponse,
   PlaygroundRequest,
   PlaygroundCell,
   EvalRun,
@@ -158,6 +161,11 @@ export function client(scope: Scope) {
         ),
       getEvalRun: (id: string) =>
         request<EvalRun>(path + "/evals/" + segment(id)),
+      agentRollout: (data: AgentRolloutRequest) =>
+        request<AgentRolloutResponse>(path + "/agent-rollout", "POST", data),
+      metrics: (
+        filters: { agentID?: string; since?: string; until?: string } = {},
+      ) => request<PromptMetricsResponse>(path + "/metrics" + query(filters)),
       aliases: () => request<{ items: Alias[] }>(path + "/aliases"),
       compatibility: (name: Environment, targetVersion: number) =>
         request<Compatibility>(aliasPath(name) + "/compatibility", "POST", {

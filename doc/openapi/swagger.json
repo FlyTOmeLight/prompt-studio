@@ -536,6 +536,115 @@
                 }
             }
         },
+        "/v1/prompts/{id}/agent-rollout": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Change the caller's Agent canary for a text prompt",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant scope",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Project scope",
+                        "name": "x-forge-project-id",
+                        "in": "header"
+                    },
+                    {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "Idempotency key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Rollout update",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.AgentRolloutRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.AgentRolloutResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/prompts/{id}/aliases": {
             "get": {
                 "security": [
@@ -2042,6 +2151,103 @@
                 }
             }
         },
+        "/v1/prompts/{id}/metrics": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "prompts"
+                ],
+                "summary": "Compare run metrics by prompt version, Agent version and routing bucket",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant scope",
+                        "name": "x-forge-tenant-id",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Project scope",
+                        "name": "x-forge-project-id",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Prompt asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Agent ID",
+                        "name": "agentID",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Inclusive RFC3339 start, defaults to seven days before until",
+                        "name": "since",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exclusive RFC3339 end, defaults to now",
+                        "name": "until",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/promptv1.PromptMetricsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/apierr.Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/prompts/{id}/render": {
             "post": {
                 "security": [
@@ -3110,6 +3316,104 @@
                 }
             }
         },
+        "promptv1.AgentRolloutRequest": {
+            "type": "object",
+            "required": [
+                "action",
+                "agentID"
+            ],
+            "properties": {
+                "action": {
+                    "description": "Action identifies the release operation.",
+                    "type": "string",
+                    "enum": [
+                        "agent_canary_start",
+                        "agent_canary_adjust",
+                        "agent_canary_promote",
+                        "agent_canary_rollback"
+                    ]
+                },
+                "agentID": {
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "canaryWeight": {
+                    "description": "1–100 on start and adjust, zero on rollback and promotion.",
+                    "type": "integer",
+                    "maximum": 100,
+                    "minimum": 0
+                },
+                "evalRunId": {
+                    "type": "string"
+                },
+                "expectedRolloutRevision": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "force": {
+                    "type": "boolean"
+                },
+                "forceMigrateActiveSessions": {
+                    "type": "boolean"
+                },
+                "promptDefaults": {
+                    "description": "Start only. Omit to inherit compatible defaults from the cloned Agent or sub-agent in Agentic Kit v0.21.1. Supply an object to replace them or {} to clear them.",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 512
+                },
+                "subAgentName": {
+                    "type": "string"
+                },
+                "targetVersion": {
+                    "description": "Required on start, inferred from the candidate on subsequent calls.",
+                    "type": "integer",
+                    "minimum": 0
+                }
+            }
+        },
+        "promptv1.AgentRolloutResponse": {
+            "type": "object",
+            "properties": {
+                "agent": {
+                    "description": "May be absent on replay after manual resolution.",
+                    "$ref": "#/definitions/promptv1.AgentRolloutState"
+                },
+                "audit": {
+                    "$ref": "#/definitions/promptv1.ReleaseAudit"
+                },
+                "migratedSessions": {
+                    "description": "Omitted when manual resolution has no migration count.",
+                    "type": "integer"
+                }
+            }
+        },
+        "promptv1.AgentRolloutState": {
+            "type": "object",
+            "properties": {
+                "canaryVersion": {
+                    "type": "integer"
+                },
+                "canaryWeight": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "latestVersion": {
+                    "type": "integer"
+                },
+                "publishedVersion": {
+                    "type": "integer"
+                },
+                "rolloutRevision": {
+                    "type": "integer"
+                }
+            }
+        },
         "promptv1.Alias": {
             "type": "object",
             "properties": {
@@ -4007,6 +4311,76 @@
                 }
             }
         },
+        "promptv1.PromptMetricGroup": {
+            "type": "object",
+            "properties": {
+                "agentID": {
+                    "type": "string"
+                },
+                "agentVersion": {
+                    "type": "string"
+                },
+                "artifactID": {
+                    "type": "string"
+                },
+                "canceledCount": {
+                    "type": "integer"
+                },
+                "completedCount": {
+                    "type": "integer"
+                },
+                "failedCount": {
+                    "type": "integer"
+                },
+                "p50DurationMs": {
+                    "type": "number"
+                },
+                "p95DurationMs": {
+                    "type": "number"
+                },
+                "promptVersion": {
+                    "type": "string"
+                },
+                "routingBucket": {
+                    "type": "string"
+                },
+                "runCount": {
+                    "type": "integer"
+                },
+                "successRate": {
+                    "type": "number"
+                },
+                "totalCostUSD": {
+                    "type": "number"
+                },
+                "totalTokens": {
+                    "type": "integer"
+                }
+            }
+        },
+        "promptv1.PromptMetricsResponse": {
+            "type": "object",
+            "properties": {
+                "artifactID": {
+                    "type": "string"
+                },
+                "assetID": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/promptv1.PromptMetricGroup"
+                    }
+                },
+                "since": {
+                    "type": "string"
+                },
+                "until": {
+                    "type": "string"
+                }
+            }
+        },
         "promptv1.PublishVersionRequest": {
             "type": "object",
             "properties": {
@@ -4064,11 +4438,15 @@
             "type": "object",
             "properties": {
                 "action": {
-                    "description": "Action is promote or rollback.",
+                    "description": "Action identifies the release operation.",
                     "type": "string",
                     "enum": [
                         "promote",
-                        "rollback"
+                        "rollback",
+                        "agent_canary_start",
+                        "agent_canary_adjust",
+                        "agent_canary_promote",
+                        "agent_canary_rollback"
                     ]
                 },
                 "actorID": {
@@ -4076,17 +4454,15 @@
                     "type": "string"
                 },
                 "alias": {
-                    "description": "Alias identifies the staging, preview or production environment.",
-                    "type": "string",
-                    "enum": [
-                        "staging",
-                        "preview",
-                        "production"
-                    ]
+                    "description": "Alias identifies an environment or agent:\u003cid\u003e.",
+                    "type": "string"
                 },
                 "assetID": {
                     "description": "AssetID is the Prompt Studio asset ID.",
                     "type": "string"
+                },
+                "canaryWeight": {
+                    "type": "integer"
                 },
                 "createdAt": {
                     "description": "CreatedAt records when the record was created.",
@@ -4100,8 +4476,11 @@
                     "description": "Force records a request to bypass the production compatibility check.",
                     "type": "boolean"
                 },
+                "forceMigrateActiveSessions": {
+                    "type": "boolean"
+                },
                 "fromAliasRevision": {
-                    "description": "FromAliasRevision is the alias revision read before the transition.",
+                    "description": "Expected alias or Agent rollout revision.",
                     "type": "integer"
                 },
                 "fromVersion": {
@@ -4146,12 +4525,18 @@
                         "unknown"
                     ]
                 },
+                "subAgentName": {
+                    "type": "string"
+                },
+                "targetAgentID": {
+                    "type": "string"
+                },
                 "tenantID": {
                     "description": "TenantID is the Forge tenant ID.",
                     "type": "string"
                 },
                 "toAliasRevision": {
-                    "description": "ToAliasRevision is the confirmed revision of the changed alias when known.",
+                    "description": "Confirmed alias or Agent rollout revision, when known.",
                     "type": "integer"
                 },
                 "toVersion": {

@@ -19,6 +19,8 @@ import (
 
 // ArtifactConfig and Artifact configure and share the upstream client.
 type (
+	AgenticConfig = client.AgenticConfig
+
 	LLMConfig = client.LLMConfig
 
 	ArtifactConfig = client.ArtifactConfig
@@ -31,6 +33,7 @@ func NewArtifact(cfg ArtifactConfig) (*Artifact, error) { return client.NewArtif
 
 // Options configures Prompt Studio when composing it into a server-go host.
 type Options struct {
+	AgenticKit        AgenticConfig
 	LLM               LLMConfig
 	AutoMigrate       bool             // AutoMigrate creates the Prompt Studio tables before registering the service.
 	Tenant            *tenantv1.Client // Tenant is an optional borrowed Forge Tenant client.
@@ -61,6 +64,13 @@ func New(ctx context.Context, database *db.DB, options Options) (_ *Service, err
 	if err != nil {
 		return nil, err
 	}
+	if options.AgenticKit.ServiceAPIKey == "" {
+		options.AgenticKit.ServiceAPIKey = options.TenantConfig.ServiceAPIKey
+	}
+	agentic, err := client.NewAgentic(options.AgenticKit)
+	if err != nil {
+		return nil, err
+	}
 	closeTenant, closeArtifact := noClose, noClose
 	closePeers := sync.OnceValue(func() error { return errors.Join(closeArtifact(), closeTenant()) })
 	defer func() {
@@ -86,7 +96,7 @@ func New(ctx context.Context, database *db.DB, options Options) (_ *Service, err
 			return nil, err
 		}
 	}
-	application := prompt.NewService(database, tenant, artifact, llm)
+	application := prompt.NewService(database, tenant, artifact, llm, agentic)
 	tasks, err := application.NewReconcileManager(options.ReconcileInterval)
 	if err != nil {
 		return nil, err

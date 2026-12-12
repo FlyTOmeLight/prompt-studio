@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 export function peers() {
   const assets = new Map();
+  const agents = new Map();
   return createServer(async (req, res) => {
     const send = (code, obj) => {
       res.writeHead(code, { "content-type": "application/json" });
@@ -53,6 +54,101 @@ export function peers() {
         });
       }
       const project = req.headers["x-forge-project-id"] || null;
+      const agentRoute = pathname.match(/^\/v1\/agents\/([^/]+)\/rollout$/);
+      if (method === "PUT" && agentRoute) {
+        if (
+          req.headers.authorization !== "Bearer e2e-token" ||
+          req.headers["x-forge-tenant-id"] !== "tenant" ||
+          project !== "project"
+        )
+          return fail(403, "OwnerMismatch");
+        const [, id] = agentRoute;
+        const agent = agents.get(id) ?? {
+          id,
+          publishedVersion: 3,
+          latestVersion: 3,
+          canaryVersion: null,
+          canaryWeight: 0,
+          rolloutRevision: 0,
+        };
+        if (body.expectedRolloutRevision !== agent.rolloutRevision)
+          return fail(409, "RevisionConflict");
+        if (body.createCanaryFromPublished) {
+          const { artifactURI: uri, defaults } = body.promptOverride ?? {};
+          if (
+            !uri ||
+            (defaults !== undefined &&
+              (!defaults ||
+                typeof defaults !== "object" ||
+                Array.isArray(defaults))) ||
+            ![...assets.values()].some(
+              (s) =>
+                s.artifact.projectID === project &&
+                s.versions.some((v) => v.versionUri === uri),
+            )
+          )
+            return fail(400, "InvalidOverride");
+          agent.canaryVersion = ++agent.latestVersion;
+        } else if (!agent.canaryVersion || body.promptOverride)
+          return fail(400, "InvalidCandidate");
+        agent.canaryWeight = body.canaryWeight;
+        if (body.promoteCanary) {
+          agent.publishedVersion = agent.canaryVersion;
+          agent.canaryVersion = null;
+          agent.canaryWeight = 0;
+        }
+        agent.rolloutRevision++;
+        agents.set(id, agent);
+        return send(200, {
+          agent,
+          migratedSessions: body.forceMigrateActiveSessions ? 2 : 0,
+        });
+      }
+      if (pathname === "/internal/v1/metrics/prompts" && method === "GET") {
+        const artifactID = searchParams.get("artifactID");
+        if (
+          req.headers.authorization !== "Bearer " + "t".repeat(32) ||
+          req.headers["x-impersonate-target-tenant-id"] !== "tenant" ||
+          req.headers["x-impersonate-target-project-id"] !== "project" ||
+          req.headers["x-impersonate-target-user-id"] !== "admin" ||
+          assets.get(artifactID)?.artifact.projectID !== "project"
+        )
+          return fail(403, "PropagationMismatch");
+        const base = {
+          artifactID,
+          promptVersion: "1",
+          agentID: "support",
+          agentVersion: "3",
+          routingBucket: "primary",
+          runCount: 20,
+          completedCount: 19,
+          failedCount: 1,
+          canceledCount: 0,
+          successRate: 0.95,
+          p50DurationMs: 51,
+          p95DurationMs: 98,
+          totalTokens: 5600,
+          totalCostUSD: 0.072,
+        };
+        const items = [
+          base,
+          {
+            ...base,
+            agentVersion: "4",
+            routingBucket: "canary",
+            promptVersion: "2",
+            completedCount: 20,
+            failedCount: 0,
+            successRate: 1,
+            totalCostUSD: 0.061,
+          },
+          { ...base, agentID: "secondary" },
+        ];
+        const filter = searchParams.get("agentID");
+        return send(200, {
+          items: items.filter((g) => !filter || g.agentID === filter),
+        });
+      }
       const now = new Date().toISOString();
       if (pathname === "/v1/artifacts" && method === "POST") {
         const id = randomUUID();

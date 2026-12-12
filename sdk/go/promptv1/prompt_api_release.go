@@ -87,28 +87,32 @@ type RollbackRequest struct {
 	Reason        string `json:"reason" binding:"required,max=512"`      // Reason is the nonblank justification for the rollback.
 }
 
-// ReleaseAudit is the durable record of one alias transition.
+// ReleaseAudit is the durable record of one alias transition or Agent rollout.
 type ReleaseAudit struct {
-	EvalRunID         *string       `json:"evalRunId,omitempty"`                                                  // Evaluation used for production promotion.
-	ID                uuid.UUID     `json:"id"`                                                                   // ID is the unique identifier of this record.
-	TenantID          string        `json:"tenantID"`                                                             // TenantID is the Forge tenant ID.
-	ProjectID         string        `json:"projectID,omitempty"`                                                  // ProjectID is the Forge project ID, omitted for tenant-scoped assets.
-	AssetID           uuid.UUID     `json:"assetID"`                                                              // AssetID is the Prompt Studio asset ID.
-	Alias             ReleaseAlias  `json:"alias" swaggertype:"string" enums:"staging,preview,production"`        // Alias identifies the staging, preview or production environment.
-	Action            ReleaseAction `json:"action" enums:"promote,rollback"`                                      // Action is promote or rollback.
-	Status            ReleaseStatus `json:"status" swaggertype:"string" enums:"pending,succeeded,failed,unknown"` // Status is pending, succeeded, failed or unknown.
-	LeaseUntil        *time.Time    `json:"leaseUntil"`                                                           // LeaseUntil is the deadline for a pending transition before reconciliation.
-	FromVersion       *int64        `json:"fromVersion"`                                                          // FromVersion is the previous target version, if one existed.
-	FromAliasRevision int64         `json:"fromAliasRevision"`                                                    // FromAliasRevision is the alias revision read before the transition.
-	ToVersion         int64         `json:"toVersion"`                                                            // ToVersion is the target version requested by the transition.
-	ToAliasRevision   *int64        `json:"toAliasRevision"`                                                      // ToAliasRevision is the confirmed revision of the changed alias when known.
-	Force             bool          `json:"force"`                                                                // Force records a request to bypass the production compatibility check.
-	Reason            string        `json:"reason"`                                                               // Reason records the justification supplied for the change.
-	ResolutionReason  string        `json:"resolutionReason,omitempty"`                                           // ResolutionReason records the explanation for manual closure.
-	ActorID           string        `json:"actorID"`                                                              // ActorID identifies the verified actor who requested the transition.
-	RequestKey        string        `json:"requestKey"`                                                           // RequestKey is the scoped idempotency key for this transition.
-	CreatedAt         time.Time     `json:"createdAt"`                                                            // CreatedAt records when the record was created.
-	ResolvedAt        *time.Time    `json:"resolvedAt"`                                                           // ResolvedAt records when the audit reached a terminal state.
+	TargetAgentID              *string       `json:"targetAgentID,omitempty"`
+	CanaryWeight               *int          `json:"canaryWeight,omitempty"`
+	ForceMigrateActiveSessions bool          `json:"forceMigrateActiveSessions,omitempty"`
+	SubAgentName               string        `json:"subAgentName,omitempty"`
+	EvalRunID                  *string       `json:"evalRunId,omitempty"`                                                                                               // Evaluation used for production promotion.
+	ID                         uuid.UUID     `json:"id"`                                                                                                                // ID is the unique identifier of this record.
+	TenantID                   string        `json:"tenantID"`                                                                                                          // TenantID is the Forge tenant ID.
+	ProjectID                  string        `json:"projectID,omitempty"`                                                                                               // ProjectID is the Forge project ID, omitted for tenant-scoped assets.
+	AssetID                    uuid.UUID     `json:"assetID"`                                                                                                           // AssetID is the Prompt Studio asset ID.
+	Alias                      ReleaseAlias  `json:"alias" swaggertype:"string"`                                                                                        // Alias identifies an environment or agent:<id>.
+	Action                     ReleaseAction `json:"action" enums:"promote,rollback,agent_canary_start,agent_canary_adjust,agent_canary_promote,agent_canary_rollback"` // Action identifies the release operation.
+	Status                     ReleaseStatus `json:"status" swaggertype:"string" enums:"pending,succeeded,failed,unknown"`                                              // Status is pending, succeeded, failed or unknown.
+	LeaseUntil                 *time.Time    `json:"leaseUntil"`                                                                                                        // LeaseUntil is the deadline for a pending transition before reconciliation.
+	FromVersion                *int64        `json:"fromVersion"`                                                                                                       // FromVersion is the previous target version, if one existed.
+	FromAliasRevision          int64         `json:"fromAliasRevision"`                                                                                                 // Expected alias or Agent rollout revision.
+	ToVersion                  int64         `json:"toVersion"`                                                                                                         // ToVersion is the target version requested by the transition.
+	ToAliasRevision            *int64        `json:"toAliasRevision"`                                                                                                   // Confirmed alias or Agent rollout revision, when known.
+	Force                      bool          `json:"force"`                                                                                                             // Force records a request to bypass the production compatibility check.
+	Reason                     string        `json:"reason"`                                                                                                            // Reason records the justification supplied for the change.
+	ResolutionReason           string        `json:"resolutionReason,omitempty"`                                                                                        // ResolutionReason records the explanation for manual closure.
+	ActorID                    string        `json:"actorID"`                                                                                                           // ActorID identifies the verified actor who requested the transition.
+	RequestKey                 string        `json:"requestKey"`                                                                                                        // RequestKey is the scoped idempotency key for this transition.
+	CreatedAt                  time.Time     `json:"createdAt"`                                                                                                         // CreatedAt records when the record was created.
+	ResolvedAt                 *time.Time    `json:"resolvedAt"`                                                                                                        // ResolvedAt records when the audit reached a terminal state.
 }
 
 // ListAuditsRequest filters and pages release audits of an asset.

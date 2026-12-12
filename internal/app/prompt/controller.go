@@ -83,6 +83,8 @@ func (c *Controller) RegisterRoutes(parent *core.RouterGroup) {
 	g.POST("/:id/aliases/:alias/compatibility", r, c.CheckCompatibility)
 	g.POST("/:id/aliases/:alias/"+string(promptv1.ReleaseActionPromote), w, c.Promote)
 	g.POST("/:id/aliases/:alias/"+string(promptv1.ReleaseActionRollback), w, c.Rollback)
+	g.POST("/:id/agent-rollout", w, c.AgentRollout)
+	g.GET("/:id/metrics", r, c.GetPromptMetrics)
 	g.GET("/:id/audits", r, c.ListAudits)
 	g.POST("/:id/audits/:auditID/resolve", m, c.ResolveAudit)
 }
@@ -582,3 +584,47 @@ func (c *Controller) ListVersionEvals(ctx *core.Context) { query(c, ctx, c.servi
 // @Failure 401,403,404,409,422,500,503 {object} apierr.Error
 // @Router /v1/prompts/{id}/evals/{evalID} [get]
 func (c *Controller) GetEvalRun(ctx *core.Context) { query(c, ctx, c.service.getEvalRun) }
+
+// @Summary Change the caller's Agent canary for a text prompt
+// @Tags prompts
+// @Security BearerAuth
+// @Param x-forge-tenant-id header string true "Tenant scope"
+// @Param x-forge-project-id header string false "Project scope"
+// @Param Idempotency-Key header string true "Idempotency key" minlength(1) maxlength(64)
+// @Param id path string true "Prompt asset ID"
+// @Param request body promptv1.AgentRolloutRequest true "Rollout update"
+// @Success 200 {object} promptv1.AgentRolloutResponse
+// @Failure 400,401,403,404,409,413,500,503 {object} apierr.Error
+// @Router /v1/prompts/{id}/agent-rollout [post]
+func (c *Controller) AgentRollout(ctx *core.Context) {
+	body(
+		c,
+		ctx,
+		200,
+		true,
+		func(r *request, in promptv1.AgentRolloutRequest) (*promptv1.AgentRolloutResponse, error) {
+			auth := ctx.Request.Header.Values(constants.HeaderAuthorization)
+			if len(auth) != 1 || !strings.HasPrefix(auth[0], "Bearer ") ||
+				strings.TrimSpace(auth[0][len("Bearer "):]) == "" {
+				return nil, invalid("Expected one Bearer Authorization header")
+			}
+			return c.service.agentRollout(r, auth[0], in)
+		},
+	)
+}
+
+// @Summary Compare run metrics by prompt version, Agent version and routing bucket
+// @Tags prompts
+// @Security BearerAuth
+// @Param x-forge-tenant-id header string true "Tenant scope"
+// @Param x-forge-project-id header string false "Project scope"
+// @Param id path string true "Prompt asset ID"
+// @Param agentID query string false "Agent ID"
+// @Param since query string false "Inclusive RFC3339 start, defaults to seven days before until"
+// @Param until query string false "Exclusive RFC3339 end, defaults to now"
+// @Success 200 {object} promptv1.PromptMetricsResponse
+// @Failure 400,401,403,404,500,503 {object} apierr.Error
+// @Router /v1/prompts/{id}/metrics [get]
+func (c *Controller) GetPromptMetrics(ctx *core.Context) {
+	query(c, ctx, c.service.getPromptMetrics)
+}

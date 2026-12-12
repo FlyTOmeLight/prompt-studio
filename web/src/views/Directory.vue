@@ -7,6 +7,7 @@ import Playground from "./Playground.vue";
 import Evaluations from "./Evaluations.vue";
 import Studio from "./Studio.vue";
 import Versions from "./Versions.vue";
+import Metrics from "./Metrics.vue";
 import Releases from "./Releases.vue";
 import Dependencies from "./Dependencies.vue";
 const { scope } = defineProps<{ scope: Scope }>();
@@ -27,7 +28,7 @@ const tabs = computed(() => [
   "草稿",
   "版本与对比",
   ...(kind.value === "prompt"
-    ? ["Playground", "评测", "发布与审计"]
+    ? ["Playground", "评测", "发布与审计", "运行指标"]
     : ["引用关系"]),
 ]);
 const apiAsset = computed(() =>
@@ -240,6 +241,7 @@ async function refresh() {
           :asset="active"
         />
         <Evaluations v-else-if="tab === '评测'" :api="apiAsset" />
+        <Metrics v-else-if="tab === '运行指标'" :api="apiAsset" />
         <Releases
           v-else-if="kind === 'prompt'"
           :api="apiAsset"

@@ -11,6 +11,7 @@ import (
 
 // Config holds the independent Prompt Studio server configuration.
 type Config struct {
+	AgenticKit               AgenticConfig
 	LLM                      LLMConfig
 	DB                       db.Config       // DB configures PostgreSQL and optional schema migration.
 	ForgeTenant              tenantv1.Config // ForgeTenant configures access to Forge Tenant.
@@ -34,6 +35,9 @@ func (cfg Config) Validate() error {
 		return errors.New("ReleaseReconcileInterval must be non-negative")
 	}
 	if err := cfg.LLM.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.AgenticKit.Validate(); err != nil {
 		return err
 	}
 	return cfg.Artifact.Validate()

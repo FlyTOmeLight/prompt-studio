@@ -142,6 +142,79 @@ definitions:
       schemaVersion:
         type: string
     type: object
+  promptv1.AgentRolloutRequest:
+    properties:
+      action:
+        description: Action identifies the release operation.
+        enum:
+        - agent_canary_start
+        - agent_canary_adjust
+        - agent_canary_promote
+        - agent_canary_rollback
+        type: string
+      agentID:
+        maxLength: 128
+        type: string
+      canaryWeight:
+        description: 1–100 on start and adjust, zero on rollback and promotion.
+        maximum: 100
+        minimum: 0
+        type: integer
+      evalRunId:
+        type: string
+      expectedRolloutRevision:
+        minimum: 0
+        type: integer
+      force:
+        type: boolean
+      forceMigrateActiveSessions:
+        type: boolean
+      promptDefaults:
+        additionalProperties: {}
+        description: Start only. Omit to inherit compatible defaults from the cloned
+          Agent or sub-agent in Agentic Kit v0.21.1. Supply an object to replace them
+          or {} to clear them.
+        type: object
+      reason:
+        maxLength: 512
+        type: string
+      subAgentName:
+        type: string
+      targetVersion:
+        description: Required on start, inferred from the candidate on subsequent
+          calls.
+        minimum: 0
+        type: integer
+    required:
+    - action
+    - agentID
+    type: object
+  promptv1.AgentRolloutResponse:
+    properties:
+      agent:
+        $ref: '#/definitions/promptv1.AgentRolloutState'
+        description: May be absent on replay after manual resolution.
+      audit:
+        $ref: '#/definitions/promptv1.ReleaseAudit'
+      migratedSessions:
+        description: Omitted when manual resolution has no migration count.
+        type: integer
+    type: object
+  promptv1.AgentRolloutState:
+    properties:
+      canaryVersion:
+        type: integer
+      canaryWeight:
+        type: integer
+      id:
+        type: string
+      latestVersion:
+        type: integer
+      publishedVersion:
+        type: integer
+      rolloutRevision:
+        type: integer
+    type: object
   promptv1.Alias:
     properties:
       alias:
@@ -784,6 +857,52 @@ definitions:
         description: VersionURI locates the immutable version in Artifact Store.
         type: string
     type: object
+  promptv1.PromptMetricGroup:
+    properties:
+      agentID:
+        type: string
+      agentVersion:
+        type: string
+      artifactID:
+        type: string
+      canceledCount:
+        type: integer
+      completedCount:
+        type: integer
+      failedCount:
+        type: integer
+      p50DurationMs:
+        type: number
+      p95DurationMs:
+        type: number
+      promptVersion:
+        type: string
+      routingBucket:
+        type: string
+      runCount:
+        type: integer
+      successRate:
+        type: number
+      totalCostUSD:
+        type: number
+      totalTokens:
+        type: integer
+    type: object
+  promptv1.PromptMetricsResponse:
+    properties:
+      artifactID:
+        type: string
+      assetID:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/promptv1.PromptMetricGroup'
+        type: array
+      since:
+        type: string
+      until:
+        type: string
+    type: object
   promptv1.PublishVersionRequest:
     properties:
       commitMessage:
@@ -829,24 +948,26 @@ definitions:
   promptv1.ReleaseAudit:
     properties:
       action:
-        description: Action is promote or rollback.
+        description: Action identifies the release operation.
         enum:
         - promote
         - rollback
+        - agent_canary_start
+        - agent_canary_adjust
+        - agent_canary_promote
+        - agent_canary_rollback
         type: string
       actorID:
         description: ActorID identifies the verified actor who requested the transition.
         type: string
       alias:
-        description: Alias identifies the staging, preview or production environment.
-        enum:
-        - staging
-        - preview
-        - production
+        description: Alias identifies an environment or agent:<id>.
         type: string
       assetID:
         description: AssetID is the Prompt Studio asset ID.
         type: string
+      canaryWeight:
+        type: integer
       createdAt:
         description: CreatedAt records when the record was created.
         type: string
@@ -857,8 +978,10 @@ definitions:
         description: Force records a request to bypass the production compatibility
           check.
         type: boolean
+      forceMigrateActiveSessions:
+        type: boolean
       fromAliasRevision:
-        description: FromAliasRevision is the alias revision read before the transition.
+        description: Expected alias or Agent rollout revision.
         type: integer
       fromVersion:
         description: FromVersion is the previous target version, if one existed.
@@ -893,12 +1016,15 @@ definitions:
         - failed
         - unknown
         type: string
+      subAgentName:
+        type: string
+      targetAgentID:
+        type: string
       tenantID:
         description: TenantID is the Forge tenant ID.
         type: string
       toAliasRevision:
-        description: ToAliasRevision is the confirmed revision of the changed alias
-          when known.
+        description: Confirmed alias or Agent rollout revision, when known.
         type: integer
       toVersion:
         description: ToVersion is the target version requested by the transition.
@@ -1465,6 +1591,78 @@ paths:
       security:
       - BearerAuth: []
       summary: Update asset metadata
+      tags:
+      - prompts
+  /v1/prompts/{id}/agent-rollout:
+    post:
+      parameters:
+      - description: Tenant scope
+        in: header
+        name: x-forge-tenant-id
+        required: true
+        type: string
+      - description: Project scope
+        in: header
+        name: x-forge-project-id
+        type: string
+      - description: Idempotency key
+        in: header
+        maxLength: 64
+        minLength: 1
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: Prompt asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Rollout update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/promptv1.AgentRolloutRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.AgentRolloutResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Change the caller's Agent canary for a text prompt
       tags:
       - prompts
   /v1/prompts/{id}/aliases:
@@ -2465,6 +2663,69 @@ paths:
       summary: Read evaluation and case results
       tags:
       - evaluations
+  /v1/prompts/{id}/metrics:
+    get:
+      parameters:
+      - description: Tenant scope
+        in: header
+        name: x-forge-tenant-id
+        required: true
+        type: string
+      - description: Project scope
+        in: header
+        name: x-forge-project-id
+        type: string
+      - description: Prompt asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Agent ID
+        in: query
+        name: agentID
+        type: string
+      - description: Inclusive RFC3339 start, defaults to seven days before until
+        in: query
+        name: since
+        type: string
+      - description: Exclusive RFC3339 end, defaults to now
+        in: query
+        name: until
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/promptv1.PromptMetricsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apierr.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/apierr.Error'
+      security:
+      - BearerAuth: []
+      summary: Compare run metrics by prompt version, Agent version and routing bucket
+      tags:
+      - prompts
   /v1/prompts/{id}/render:
     post:
       parameters:
