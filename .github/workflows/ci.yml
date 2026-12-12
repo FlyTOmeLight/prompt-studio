@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: prompt_studio
+          POSTGRES_PASSWORD: prompt_studio_ci
+          POSTGRES_DB: prompt_studio
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U prompt_studio -d prompt_studio"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 20
+    env:
+      GOWORK: "off"
+      GIN_MODE: release
+      TEST_DATABASE_URL: postgres://prompt_studio:prompt_studio_ci@127.0.0.1:5432/prompt_studio?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install pinned format and OpenAPI tools
+        run: |
+          tool_dir="$(mktemp -d)"
+          trap 'rm -rf "$tool_dir"' EXIT
+          git clone --depth 1 --branch v0.9.0 https://github.com/FlyTOmeLight/go_fmt.git "$tool_dir"
+          test "$(git -C "$tool_dir" rev-parse HEAD)" = "9d389e31b15509ae9cbdff326499929f715db78f"
+          (cd "$tool_dir" && go install ./cmd/gorgeous)
+          go install github.com/swaggo/swag/cmd/swag@v1.8.4
+      - name: Check formatting, OpenAPI, and module tidiness
+        run: |
+          gorgeous -d .
+          (cd pkg/promptspec && gorgeous -d .)
+          bash scripts/generate-openapi.sh --check
+          go mod tidy -diff
+          (cd pkg/promptspec && go mod tidy -diff)
+      - name: Vet and test pkg/promptspec
+        run: |
+          cd pkg/promptspec
+          go vet ./...
+          go test -race -count=1 ./...
+      - name: Vet and test root module with PostgreSQL 17
+        run: |
+          go vet -tags=nomsgpack ./...
+          go test -tags=nomsgpack -race -count=1 ./cmd/... ./internal/... ./service/... ./sdk/...
+      - name: Build server binary and container image
+        run: |
+          CGO_ENABLED=0 go build -tags=nomsgpack -trimpath -ldflags='-s -w' -o /tmp/prompt-studio ./cmd/server
+          docker build -t prompt-studio:ci .

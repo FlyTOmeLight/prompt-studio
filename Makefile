@@ -1,19 +1,34 @@
 export GOWORK := off
 
-.PHONY: build test fmt doc check
+.PHONY: build test integration fmt doc check docker
+
 build:
-	go build -o bin/prompt-studio ./cmd/server
+	go build -tags=nomsgpack -o bin/prompt-studio ./cmd/server
 
 test:
-	go test ./...
+	go test -tags=nomsgpack ./cmd/... ./internal/... ./service/... ./sdk/...
 	cd pkg/promptspec && go test ./...
 
+integration:
+	@test -n "$$TEST_DATABASE_URL" || (echo 'TEST_DATABASE_URL is required'; exit 1)
+	go test -tags=nomsgpack -race -count=1 ./cmd/... ./internal/... ./service/... ./sdk/...
+	cd pkg/promptspec && go test -race -count=1 ./...
+	go vet -tags=nomsgpack ./...
+	cd pkg/promptspec && go vet ./...
+
 fmt:
-	gorgeous ./...
+	gorgeous .
+	cd pkg/promptspec && gorgeous .
 
 doc:
 	bash scripts/generate-openapi.sh
 
 check:
-	gorgeous -d ./...
+	gorgeous -d .
+	cd pkg/promptspec && gorgeous -d .
 	bash scripts/generate-openapi.sh --check
+	go mod tidy -diff
+	cd pkg/promptspec && go mod tidy -diff
+
+docker:
+	docker build -t prompt-studio:local .
