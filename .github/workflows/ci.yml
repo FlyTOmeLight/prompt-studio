@@ -70,3 +70,24 @@ jobs:
         run: |
           CGO_ENABLED=0 go build -tags=nomsgpack -trimpath -ldflags='-s -w' -o /tmp/prompt-studio ./cmd/server
           docker build -t prompt-studio:ci .
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run format:check
+        working-directory: web
+      - run: npx playwright install --with-deps chromium && npm run test:e2e
+        working-directory: web
+      - run: docker build -t prompt-studio-web:ci web/

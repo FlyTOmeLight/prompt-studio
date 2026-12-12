@@ -1,0 +1,32 @@
+{
+  "name": "prompt-studio-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vue-tsc --noEmit && vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "preview": "vite preview --host 127.0.0.1",
+    "format": "prettier --write src tests *.ts *.json index.html",
+    "format:check": "prettier --check src tests *.ts *.json index.html",
+    "test:e2e": "npm run build && node tests/e2e.mjs"
+  },
+  "dependencies": {
+    "diff2html": "3.4.56",
+    "vue": "3.5.43",
+    "diff": "8.0.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@vitejs/plugin-vue": "6.0.9",
+    "playwright": "1.58.2",
+    "prettier": "3.6.2",
+    "typescript": "~5.9.3",
+    "vite": "8.3.5",
+    "vue-tsc": "3.3.12"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

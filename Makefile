@@ -1,6 +1,6 @@
 export GOWORK := off
 
-.PHONY: build test integration fmt doc check docker
+.PHONY: web build test integration fmt doc check docker
 
 build:
 	go build -tags=nomsgpack -o bin/prompt-studio ./cmd/server
@@ -32,3 +32,6 @@ check:
 
 docker:
 	docker build -t prompt-studio:local .
+
+web:
+	cd web && npm ci && npm run format:check && npm run build
