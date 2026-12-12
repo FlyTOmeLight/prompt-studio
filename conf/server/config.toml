@@ -10,7 +10,7 @@ AdminListen = "${env: PROMPT_STUDIO_ADMIN_LISTEN:127.0.0.1:18082}"
 MetricsEnable = true
 PprofEnable = false
 ReadTimeout = 10000
-WriteTimeout = 30000
+WriteTimeout = 90000
 IdleTimeout = 60000
 
 [DB]
